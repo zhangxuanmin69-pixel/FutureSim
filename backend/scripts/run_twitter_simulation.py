@@ -36,6 +36,12 @@ _project_root = os.path.abspath(os.path.join(_backend_dir, '..'))
 sys.path.insert(0, _scripts_dir)
 sys.path.insert(0, _backend_dir)
 
+from app.services.simulation_ipc import (
+    CommandStatus as IPCCommandStatus,
+    IPCResponse,
+    SimulationIPCServer,
+)
+
 # 加载项目根目录的 .env 文件（包含 LLM_API_KEY 等配置）
 from dotenv import load_dotenv
 _env_file = os.path.join(_project_root, '.env')
@@ -150,66 +156,61 @@ class IPCHandler:
         self.simulation_dir = simulation_dir
         self.env = env
         self.agent_graph = agent_graph
-        self.commands_dir = os.path.join(simulation_dir, IPC_COMMANDS_DIR)
-        self.responses_dir = os.path.join(simulation_dir, IPC_RESPONSES_DIR)
+        self.ipc_server = SimulationIPCServer(simulation_dir)
+        self.commands_dir = self.ipc_server.commands_dir
+        self.responses_dir = self.ipc_server.responses_dir
         self.status_file = os.path.join(simulation_dir, ENV_STATUS_FILE)
         self._running = True
-        
-        # 确保目录存在
-        os.makedirs(self.commands_dir, exist_ok=True)
-        os.makedirs(self.responses_dir, exist_ok=True)
+        self.close_attempted = False
+        self.environment_closed = False
+        self.close_confirmed = False
     
     def update_status(self, status: str):
         """更新环境状态"""
-        with open(self.status_file, 'w', encoding='utf-8') as f:
-            json.dump({
-                "status": status,
-                "timestamp": datetime.now().isoformat()
-            }, f, ensure_ascii=False, indent=2)
+        self.ipc_server.update_env_status(status)
+
+    async def close_environment(self) -> bool:
+        if self.close_attempted:
+            if self.close_confirmed:
+                return True
+            if not self.environment_closed:
+                return False
+            try:
+                self.update_status("closed")
+            except Exception:
+                return False
+            self.close_confirmed = True
+            return True
+        self.close_attempted = True
+        try:
+            await self.env.close()
+        except Exception:
+            try:
+                self.update_status("unknown")
+            except Exception:
+                pass
+            return False
+        self.environment_closed = True
+        try:
+            self.update_status("closed")
+        except Exception:
+            return False
+        self.close_confirmed = True
+        return True
     
     def poll_command(self) -> Optional[Dict[str, Any]]:
         """轮询获取待处理命令"""
-        if not os.path.exists(self.commands_dir):
-            return None
-        
-        # 获取命令文件（按时间排序）
-        command_files = []
-        for filename in os.listdir(self.commands_dir):
-            if filename.endswith('.json'):
-                filepath = os.path.join(self.commands_dir, filename)
-                command_files.append((filepath, os.path.getmtime(filepath)))
-        
-        command_files.sort(key=lambda x: x[1])
-        
-        for filepath, _ in command_files:
-            try:
-                with open(filepath, 'r', encoding='utf-8') as f:
-                    return json.load(f)
-            except (json.JSONDecodeError, OSError):
-                continue
-        
-        return None
+        command = self.ipc_server.poll_commands()
+        return command.to_dict() if command else None
     
     def send_response(self, command_id: str, status: str, result: Dict = None, error: str = None):
         """发送响应"""
-        response = {
-            "command_id": command_id,
-            "status": status,
-            "result": result,
-            "error": error,
-            "timestamp": datetime.now().isoformat()
-        }
-        
-        response_file = os.path.join(self.responses_dir, f"{command_id}.json")
-        with open(response_file, 'w', encoding='utf-8') as f:
-            json.dump(response, f, ensure_ascii=False, indent=2)
-        
-        # 删除命令文件
-        command_file = os.path.join(self.commands_dir, f"{command_id}.json")
-        try:
-            os.remove(command_file)
-        except OSError:
-            pass
+        self.ipc_server.send_response(IPCResponse(
+            command_id=command_id,
+            status=IPCCommandStatus(status),
+            result=result,
+            error=error,
+        ))
     
     async def handle_interview(self, command_id: str, agent_id: int, prompt: str) -> bool:
         """
@@ -374,8 +375,14 @@ class IPCHandler:
             
         elif command_type == CommandType.CLOSE_ENV:
             print("收到关闭环境命令")
-            self.send_response(command_id, "completed", result={"message": "环境即将关闭"})
-            return False
+            if await self.close_environment():
+                self.send_response(command_id, "completed", result={
+                    "environment_state": "CLOSED",
+                    "message": "环境已关闭",
+                })
+                return False
+            self.send_response(command_id, "failed", error="环境关闭未确认")
+            return True
         
         else:
             self.send_response(command_id, "failed", error=f"未知命令类型: {command_type}")
@@ -571,9 +578,9 @@ class TwitterSimulationRunner:
         # 加载Agent图
         print("加载Agent Profile...")
         profile_path = self._get_profile_path()
-        if not os.path.exists(profile_path):
-            print(f"错误: Profile文件不存在: {profile_path}")
-            return
+        if not os.path.exists(profile_path) or os.path.getsize(profile_path) == 0:
+            print(f"错误: Profile文件不存在或为空: {profile_path}", file=sys.stderr)
+            sys.exit(2)
         
         self.agent_graph = await generate_twitter_agent_graph(
             profile_path=profile_path,
@@ -697,8 +704,8 @@ class TwitterSimulationRunner:
             print("\n关闭环境...")
         
         # 关闭环境
-        self.ipc_handler.update_status("stopped")
-        await self.env.close()
+        if not await self.ipc_handler.close_environment():
+            raise RuntimeError("环境关闭未确认")
         
         print("环境已关闭")
         print("=" * 60)
@@ -738,6 +745,11 @@ async def main():
     # 初始化日志配置（使用固定文件名，清理旧日志）
     simulation_dir = os.path.dirname(args.config) or "."
     setup_oasis_logging(os.path.join(simulation_dir, "log"))
+
+    profile_path = os.path.join(simulation_dir, "twitter_profiles.csv")
+    if not os.path.exists(profile_path) or os.path.getsize(profile_path) == 0:
+        print(f"错误: Profile文件不存在或为空: {profile_path}", file=sys.stderr)
+        sys.exit(2)
     
     runner = TwitterSimulationRunner(
         config_path=args.config,
@@ -770,11 +782,20 @@ def setup_signal_handlers():
 
 if __name__ == "__main__":
     setup_signal_handlers()
+    exit_code = 0
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
         print("\n程序被中断")
-    except SystemExit:
-        pass
+    except SystemExit as error:
+        if isinstance(error.code, int):
+            exit_code = error.code
+        elif error.code is not None:
+            print(f"错误: {error.code}", file=sys.stderr)
+            exit_code = 1
+    except Exception as error:
+        print(f"模拟进程异常退出: {error}", file=sys.stderr)
+        exit_code = 1
     finally:
         print("模拟进程已退出")
+    sys.exit(exit_code)

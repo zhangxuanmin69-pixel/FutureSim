@@ -6,6 +6,7 @@ OASIS模拟运行器
 import os
 import sys
 import json
+import math
 import time
 import asyncio
 import threading
@@ -26,7 +27,15 @@ from ..utils.zep import (
     ZEP_INGESTION_WAIT_TIMEOUT_SECONDS,
 )
 from .zep_graph_memory_updater import ZepGraphMemoryManager
-from .simulation_ipc import SimulationIPCClient, CommandType, IPCResponse
+from .simulation_ipc import (
+    SimulationIPCClient,
+    CommandType,
+    CommandStatus,
+    IPCResponse,
+    validate_command_id,
+    atomic_write_json,
+)
+from . import process_identity
 
 logger = get_logger('mirofish.simulation_runner')
 
@@ -49,8 +58,20 @@ class RunnerStatus(str, Enum):
     FAILED = "failed"
 
 
+class SimulationStartStateConflict(ValueError):
+    """A persisted or in-memory run state prevents a new start."""
+
+
 class SimulationStopPending(TimeoutError):
     """The monitor still owns a bounded graph-ingestion finalization."""
+
+
+class SimulationStopRecoveryUnknown(RuntimeError):
+    """A persisted process PID cannot be reconciled with a live process handle."""
+
+
+class SimulationStopStateConflict(RuntimeError):
+    """Terminal run state conflicts with a still-live process handle."""
 
 
 @dataclass
@@ -149,8 +170,14 @@ class SimulationRunState:
     # 错误信息
     error: Optional[str] = None
     
-    # 进程ID（用于停止）
+    # 进程身份（用于停止与重启恢复）
     process_pid: Optional[int] = None
+    process_create_time: Optional[int] = None
+    spawn_cmd_sha256: Optional[str] = None
+    process_exe: Optional[str] = None
+    process_started_at: Optional[str] = None
+    launcher_pid: Optional[int] = None
+    process_platform: Optional[str] = None
     
     def add_action(self, action: AgentAction):
         """添加动作到最近动作列表"""
@@ -191,6 +218,12 @@ class SimulationRunState:
             "completed_at": self.completed_at,
             "error": self.error,
             "process_pid": self.process_pid,
+            "process_create_time": self.process_create_time,
+            "spawn_cmd_sha256": self.spawn_cmd_sha256,
+            "process_exe": self.process_exe,
+            "process_started_at": self.process_started_at,
+            "launcher_pid": self.launcher_pid,
+            "process_platform": self.process_platform,
         }
     
     def to_detail_dict(self) -> Dict[str, Any]:
@@ -271,6 +304,18 @@ class SimulationRunner:
             simulation = manager.get_simulation(simulation_id)
             if simulation is None:
                 return
+            if simulation.status in {
+                SimulationStatus.COMPLETED,
+                SimulationStatus.STOPPED,
+                SimulationStatus.FAILED,
+            } and simulation.status != status:
+                logger.warning(
+                    "保留模拟终态: simulation_id=%s, current=%s, requested=%s",
+                    simulation_id,
+                    simulation.status.value,
+                    status.value,
+                )
+                return
             simulation.status = status
             simulation.error = error
             manager._save_simulation_state(simulation)
@@ -331,6 +376,12 @@ class SimulationRunner:
                 completed_at=data.get("completed_at"),
                 error=data.get("error"),
                 process_pid=data.get("process_pid"),
+                process_create_time=data.get("process_create_time"),
+                spawn_cmd_sha256=data.get("spawn_cmd_sha256"),
+                process_exe=data.get("process_exe"),
+                process_started_at=data.get("process_started_at"),
+                launcher_pid=data.get("launcher_pid"),
+                process_platform=data.get("process_platform"),
             )
             
             # 加载最近动作
@@ -361,9 +412,7 @@ class SimulationRunner:
         state_file = os.path.join(sim_dir, "run_state.json")
         
         data = state.to_detail_dict()
-        
-        with open(state_file, 'w', encoding='utf-8') as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        atomic_write_json(state_file, data)
         
         cls._run_states[state.simulation_id] = state
     
@@ -431,10 +480,20 @@ class SimulationRunner:
                 RunnerStatus.PAUSED,
                 RunnerStatus.STOPPING,
             }
+            terminal_statuses = {
+                RunnerStatus.STOPPED,
+                RunnerStatus.COMPLETED,
+                RunnerStatus.FAILED,
+            }
+            if existing and existing.runner_status in terminal_statuses:
+                raise SimulationStartStateConflict(
+                    f"终态模拟不得重新启动，历史证据保持不变: {simulation_id}, "
+                    f"status={existing.runner_status.value}"
+                )
             if (
                 existing and existing.runner_status in active_statuses
             ) or ZepGraphMemoryManager.get_updater(simulation_id) is not None:
-                raise ValueError(f"模拟已在运行或结束处理中: {simulation_id}")
+                raise SimulationStartStateConflict(f"模拟已在运行或结束处理中: {simulation_id}")
             cls._save_run_state(state)
         
         # 如果启用图谱记忆更新，创建更新器
@@ -547,7 +606,13 @@ class SimulationRunner:
                 env=env,  # 传递带有 UTF-8 设置的环境变量
                 start_new_session=True,  # 创建新进程组，确保服务器关闭时能终止所有相关进程
             )
-            
+
+            identity = process_identity.capture_process_identity(
+                process.pid, cmd, allow_partial=True
+            )
+            for field_name, field_value in identity.items():
+                setattr(state, field_name, field_value)
+
             # Capture locale before spawning monitor thread
             current_locale = get_locale()
 
@@ -678,6 +743,7 @@ class SimulationRunner:
 
                 if state.runner_status not in {
                     RunnerStatus.STOPPED,
+                    RunnerStatus.COMPLETED,
                     RunnerStatus.FAILED,
                 }:
                     manual_stop = simulation_id in cls._manual_stop_requests
@@ -915,6 +981,9 @@ class SimulationRunner:
             simulation_id: 模拟ID（用于日志）
             timeout: 等待进程退出的超时时间（秒）
         """
+        if process.poll() is not None:
+            logger.info("进程已退出，无需终止: simulation=%s, pid=%s", simulation_id, process.pid)
+            return
         if IS_WINDOWS:
             # Windows: 使用 taskkill 命令终止进程树
             # /F = 强制终止, /T = 终止进程树（包括子进程）
@@ -962,22 +1031,101 @@ class SimulationRunner:
                 process.wait(timeout=5)
     
     @classmethod
+    def _terminate_persisted_process(cls, identity: Dict[str, Any]):
+        if not IS_WINDOWS:
+            raise SimulationStopRecoveryUnknown(
+                "当前平台无法安全持有遗留进程句柄，Stop 保持 UNKNOWN"
+            )
+
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel32.WaitForSingleObject.restype = wintypes.DWORD
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+
+        handle = kernel32.OpenProcess(0x101001, False, identity["process_pid"])
+        if not handle:
+            error = ctypes.get_last_error()
+            if error == 87:
+                return
+            raise SimulationStopRecoveryUnknown(
+                f"无法持有遗留进程句柄，Stop 保持 UNKNOWN: pid={identity['process_pid']}, error={error}"
+            )
+        try:
+            if process_identity.verify_process_identity(identity) != "VERIFIED":
+                raise SimulationStopRecoveryUnknown(
+                    f"遗留进程身份未确认，Stop 保持 UNKNOWN: pid={identity['process_pid']}"
+                )
+            try:
+                result = subprocess.run(
+                    ['taskkill', '/F', '/PID', str(identity["process_pid"]), '/T'],
+                    capture_output=True,
+                    timeout=10,
+                    check=False,
+                )
+            except (OSError, subprocess.SubprocessError) as error:
+                raise SimulationStopRecoveryUnknown(
+                    f"遗留进程树终止未确认，Stop 保持 UNKNOWN: pid={identity['process_pid']}, error={error}"
+                ) from error
+            if result.returncode != 0:
+                detail = (result.stderr or result.stdout or b'').decode(
+                    'utf-8', errors='replace'
+                ).strip()
+                raise SimulationStopRecoveryUnknown(
+                    f"遗留进程树终止未确认，Stop 保持 UNKNOWN: pid={identity['process_pid']}, "
+                    f"exit={result.returncode}, detail={detail}"
+                )
+            if kernel32.WaitForSingleObject(handle, 5000) != 0:
+                raise SimulationStopRecoveryUnknown(
+                    f"遗留进程退出未确认，Stop 保持 UNKNOWN: pid={identity['process_pid']}"
+                )
+        finally:
+            kernel32.CloseHandle(handle)
+
+    @classmethod
     def stop_simulation(cls, simulation_id: str) -> SimulationRunState:
         """停止模拟"""
         with cls._finalization_lock(simulation_id):
             state = cls.get_run_state(simulation_id)
             if not state:
                 raise ValueError(f"模拟不存在: {simulation_id}")
+            process = cls._processes.get(simulation_id)
             if state.runner_status == RunnerStatus.STOPPED:
+                if process is not None and process.poll() is None:
+                    raise SimulationStopStateConflict(
+                        f"STOPPED 状态与存活进程句柄冲突: {simulation_id}"
+                    )
+                if process is None and state.process_pid is not None:
+                    verdict = process_identity.verify_process_identity(state.to_dict())
+                    if verdict == "VERIFIED":
+                        raise SimulationStopStateConflict(
+                            f"STOPPED 状态与持久化身份存活的进程冲突: {simulation_id}"
+                        )
+                    if verdict != "EXITED":
+                        raise SimulationStopRecoveryUnknown(
+                            f"STOPPED 状态无法确认遗留进程已退出: {simulation_id}, verdict={verdict}"
+                        )
                 return state
-
+            if (
+                state.runner_status in {
+                    RunnerStatus.COMPLETED,
+                    RunnerStatus.FAILED,
+                }
+                and process is not None
+                and process.poll() is None
+            ):
+                raise SimulationStopStateConflict(
+                    f"终态与存活进程句柄冲突: {simulation_id}, status={state.runner_status.value}"
+                )
             pending_updater = ZepGraphMemoryManager.get_updater(simulation_id)
             retrying_finalization = (
                 pending_updater is not None
-                and state.runner_status in {
-                    RunnerStatus.STOPPING,
-                    RunnerStatus.FAILED,
-                }
+                and state.runner_status == RunnerStatus.STOPPING
             )
             if (
                 state.runner_status not in [
@@ -992,6 +1140,30 @@ class SimulationRunner:
                     f"模拟未在运行: {simulation_id}, status={state.runner_status}"
                 )
 
+            process = cls._processes.get(simulation_id)
+            persisted_identity = state.to_dict()
+            proven_exited = False
+            if process is not None:
+                if process.poll() is not None:
+                    proven_exited = True
+                else:
+                    verdict = process_identity.verify_process_identity(persisted_identity)
+                    if verdict != "VERIFIED":
+                        raise SimulationStopRecoveryUnknown(
+                            f"进程身份{verdict}，禁止发送终止信号: {simulation_id}, pid={state.process_pid}"
+                        )
+            elif state.process_pid is not None:
+                verdict = process_identity.verify_process_identity(persisted_identity)
+                if verdict in {"UNKNOWN", "MISMATCH"}:
+                    raise SimulationStopRecoveryUnknown(
+                        f"遗留进程身份{verdict}，禁止发送终止信号: {simulation_id}, pid={state.process_pid}"
+                    )
+                proven_exited = verdict == "EXITED"
+            else:
+                raise SimulationStopRecoveryUnknown(
+                    f"没有进程句柄或持久化身份，Stop 保持 UNKNOWN: {simulation_id}"
+                )
+
             state.runner_status = RunnerStatus.STOPPING
             cls._manual_stop_requests.add(simulation_id)
             cls._save_run_state(state)
@@ -999,18 +1171,14 @@ class SimulationRunner:
 
             # 终止进程
             process = cls._processes.get(simulation_id)
-            if process and process.poll() is None:
+            if not proven_exited:
                 try:
-                    cls._terminate_process(process, simulation_id)
+                    if process is not None and process.poll() is None:
+                        cls._terminate_process(process, simulation_id)
+                    elif process is None:
+                        cls._terminate_persisted_process(persisted_identity)
                 except ProcessLookupError:
                     pass
-                except Exception as e:
-                    logger.error(f"终止进程组失败: {simulation_id}, error={e}")
-                    try:
-                        process.terminate()
-                        process.wait(timeout=5)
-                    except Exception:
-                        process.kill()
 
         # Let the monitor consume the final action-log tail and own the single
         # updater drain. It will publish STOPPED (rather than COMPLETED) because
@@ -1363,83 +1531,12 @@ class SimulationRunner:
     
     @classmethod
     def cleanup_simulation_logs(cls, simulation_id: str) -> Dict[str, Any]:
-        """
-        清理模拟的运行日志（用于强制重新开始模拟）
-        
-        会删除以下文件：
-        - run_state.json
-        - twitter/actions.jsonl
-        - reddit/actions.jsonl
-        - simulation.log
-        - stdout.log / stderr.log
-        - twitter_simulation.db（模拟数据库）
-        - reddit_simulation.db（模拟数据库）
-        - env_status.json（环境状态）
-        
-        注意：不会删除配置文件（simulation_config.json）和 profile 文件
-        
-        Args:
-            simulation_id: 模拟ID
-            
-        Returns:
-            清理结果信息
-        """
-        import shutil
-        
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
-        
-        if not os.path.exists(sim_dir):
-            return {"success": True, "message": "模拟目录不存在，无需清理"}
-        
-        cleaned_files = []
-        errors = []
-        
-        # 要删除的文件列表（包括数据库文件）
-        files_to_delete = [
-            "run_state.json",
-            "simulation.log",
-            "stdout.log",
-            "stderr.log",
-            "twitter_simulation.db",  # Twitter 平台数据库
-            "reddit_simulation.db",   # Reddit 平台数据库
-            "env_status.json",        # 环境状态文件
-        ]
-        
-        # 要删除的目录列表（包含动作日志）
-        dirs_to_clean = ["twitter", "reddit"]
-        
-        # 删除文件
-        for filename in files_to_delete:
-            file_path = os.path.join(sim_dir, filename)
-            if os.path.exists(file_path):
-                try:
-                    os.remove(file_path)
-                    cleaned_files.append(filename)
-                except Exception as e:
-                    errors.append(f"删除 {filename} 失败: {str(e)}")
-        
-        # 清理平台目录中的动作日志
-        for dir_name in dirs_to_clean:
-            dir_path = os.path.join(sim_dir, dir_name)
-            if os.path.exists(dir_path):
-                actions_file = os.path.join(dir_path, "actions.jsonl")
-                if os.path.exists(actions_file):
-                    try:
-                        os.remove(actions_file)
-                        cleaned_files.append(f"{dir_name}/actions.jsonl")
-                    except Exception as e:
-                        errors.append(f"删除 {dir_name}/actions.jsonl 失败: {str(e)}")
-        
-        # 清理内存中的运行状态
-        if simulation_id in cls._run_states:
-            del cls._run_states[simulation_id]
-        
-        logger.info(f"清理模拟日志完成: {simulation_id}, 删除文件: {cleaned_files}")
-        
+        """Reject destructive cleanup while retaining all historical evidence."""
         return {
-            "success": len(errors) == 0,
-            "cleaned_files": cleaned_files,
-            "errors": errors if errors else None
+            "success": False,
+            "code": "EVIDENCE_PRESERVATION",
+            "cleaned_files": [],
+            "errors": ["历史模拟证据禁止删除；请创建新的 simulation_id"],
         }
     
     # 防止重复清理的标志
@@ -1464,6 +1561,7 @@ class SimulationRunner:
             | updater_ids
         )
         if not simulation_ids:
+            cls._cleanup_done = False
             return
 
         logger.info("正在安全完成所有模拟进程与图谱写入...")
@@ -1480,10 +1578,15 @@ class SimulationRunner:
                 process = cls._processes.get(simulation_id)
 
                 if state is None:
-                    # Missing/corrupt state is exceptional, but retain the
-                    # critical producer-before-consumer shutdown ordering.
+                    # Without persisted identity, a live PID cannot be safely
+                    # signaled. Keep both producer and consumer for recovery.
                     if process is not None and process.poll() is None:
-                        cls._terminate_process(process, simulation_id, timeout=5)
+                        cleanup_failed = True
+                        logger.error(
+                            "缺少运行状态与进程身份，禁止清理存活进程: simulation_id=%s",
+                            simulation_id,
+                        )
+                        continue
                     if updater is not None:
                         ZepGraphMemoryManager.stop_updater(simulation_id)
                     continue
@@ -1491,12 +1594,29 @@ class SimulationRunner:
                 if updater is not None:
                     cls._graph_memory_enabled[simulation_id] = True
                     if state.runner_status in {
-                        RunnerStatus.IDLE,
                         RunnerStatus.STOPPED,
                         RunnerStatus.COMPLETED,
+                        RunnerStatus.FAILED,
                     }:
-                        # A retained updater means the old terminal projection
-                        # was premature. Restore the ingestion barrier first.
+                        try:
+                            ZepGraphMemoryManager.stop_updater(simulation_id)
+                            cls._graph_memory_enabled.pop(simulation_id, None)
+                        except Exception as error:
+                            cleanup_failed = True
+                            logger.error(
+                                "终态模拟的图谱写入停止失败，保留状态: simulation_id=%s, error=%s",
+                                simulation_id,
+                                error,
+                            )
+                        if process is None or process.poll() is not None:
+                            continue
+                        cleanup_failed = True
+                        logger.error(
+                            "终态模拟仍有进程句柄，停止清理以避免误判: simulation_id=%s",
+                            simulation_id,
+                        )
+                        continue
+                    if state.runner_status == RunnerStatus.IDLE:
                         state.runner_status = RunnerStatus.STOPPING
                         cls._save_run_state(state)
                         cls._sync_simulation_status(
@@ -1548,6 +1668,7 @@ class SimulationRunner:
             cls._cleanup_done = False
             logger.error("部分模拟未安全完成清理")
         else:
+            cls._cleanup_done = False
             logger.info("模拟进程与图谱写入清理完成")
     
     @classmethod
@@ -1669,7 +1790,7 @@ class SimulationRunner:
         status_file = os.path.join(sim_dir, "env_status.json")
         
         default_status = {
-            "status": "stopped",
+            "status": "unknown",
             "twitter_available": False,
             "reddit_available": False,
             "timestamp": None
@@ -1681,8 +1802,13 @@ class SimulationRunner:
         try:
             with open(status_file, 'r', encoding='utf-8') as f:
                 status = json.load(f)
+            if not isinstance(status, dict):
+                return default_status
+            status_value = status.get("status")
+            if status_value not in {"alive", "running", "stopped", "closed", "failed", "unknown"}:
+                return default_status
             return {
-                "status": status.get("status", "stopped"),
+                "status": status_value,
                 "twitter_available": status.get("twitter_available", False),
                 "reddit_available": status.get("reddit_available", False),
                 "timestamp": status.get("timestamp")
@@ -1877,7 +2003,8 @@ class SimulationRunner:
     def close_simulation_env(
         cls,
         simulation_id: str,
-        timeout: float = 30.0
+        timeout: float = 30.0,
+        command_id: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         关闭模拟环境（而不是停止模拟进程）
@@ -1887,38 +2014,79 @@ class SimulationRunner:
         Args:
             simulation_id: 模拟ID
             timeout: 超时时间（秒）
+            command_id: 可选，超时后重试时复用同一命令ID
             
         Returns:
             操作结果字典
         """
+        if command_id is not None:
+            command_id = validate_command_id(command_id)
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+            raise ValueError("timeout must be a finite positive number")
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("timeout must be a finite positive number")
         sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
         if not os.path.exists(sim_dir):
             raise ValueError(f"模拟不存在: {simulation_id}")
-        
-        ipc_client = SimulationIPCClient(sim_dir)
-        
-        if not ipc_client.check_env_alive():
+
+        environment_status = cls.get_env_status_detail(simulation_id).get("status")
+        if environment_status == "closed":
+            response = None
+            if command_id is not None:
+                response = SimulationIPCClient(sim_dir).get_existing_response(command_id)
+            confirmed = (
+                response is not None
+                and response.status == CommandStatus.COMPLETED
+                and cls.get_env_status_detail(simulation_id).get("status") == "closed"
+            )
             return {
-                "success": True,
-                "message": "环境已经关闭"
+                "success": confirmed,
+                "message": "环境已确认关闭" if confirmed else "环境已关闭但缺少完成响应证据",
+                "code": None if confirmed else "CLOSE_UNCONFIRMED",
+                "environment_state": "CLOSED",
+                "already_closed": confirmed,
+                "retryable": False,
+                "command_id": response.command_id if response is not None else command_id,
             }
+        if environment_status != "alive":
+            return {
+                "success": False,
+                "code": "CLOSE_UNCONFIRMED",
+                "message": "环境关闭状态未确认",
+                "environment_state": "UNKNOWN",
+                "already_closed": False,
+                "command_id": command_id,
+            }
+
+        ipc_client = SimulationIPCClient(sim_dir)
         
         logger.info(f"发送关闭环境命令: simulation_id={simulation_id}")
         
         try:
-            response = ipc_client.send_close_env(timeout=timeout)
+            response = ipc_client.send_close_env(timeout=timeout, command_id=command_id)
+            environment_status = cls.get_env_status_detail(simulation_id).get("status")
+            confirmed = response.status.value == "completed" and environment_status == "closed"
             
-            return {
-                "success": response.status.value == "completed",
-                "message": "环境关闭命令已发送",
+            result = {
+                "success": confirmed,
+                "message": "环境已确认关闭" if confirmed else "环境关闭命令未确认",
                 "result": response.result,
-                "timestamp": response.timestamp
+                "timestamp": response.timestamp,
+                "command_id": response.command_id,
+                "environment_state": "CLOSED" if confirmed else "UNKNOWN"
             }
-        except TimeoutError:
-            # 超时可能是因为环境正在关闭
+            if not confirmed:
+                result["code"] = "CLOSE_UNCONFIRMED"
+                result["retryable"] = False
+            return result
+        except TimeoutError as error:
             return {
-                "success": True,
-                "message": "环境关闭命令已发送（等待响应超时，环境可能正在关闭）"
+                "success": False,
+                "code": "CLOSE_TIMEOUT",
+                "retryable": False,
+                "command_id": getattr(error, "command_id", None),
+                "environment_state": "UNKNOWN",
+                "message": "等待环境关闭响应超时；操作可能已执行，不得作为新命令重试"
             }
     
     @classmethod

@@ -74,6 +74,7 @@ import { getProject, getGraphData } from '../api/graph'
 import { getSimulation, stopSimulation, getEnvStatus, closeSimulationEnv } from '../api/simulation'
 import LanguageSwitcher from '../components/LanguageSwitcher.vue'
 import { useI18n } from 'vue-i18n'
+import { getApiErrorMessage } from '../api/index'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -198,17 +199,13 @@ const checkAndStopRunningSimulation = async () => {
           timeout: 10  // 10秒超时
         })
         
-        if (closeRes.success) {
-          addLog(t('log.simEnvClosed'))
-        } else {
-          addLog(t('log.closeSimEnvFailedWithError', { error: closeRes.error || t('common.unknownError') }))
-          // 如果优雅关闭失败，尝试强制停止
-          await forceStopSimulation()
+        if (!closeRes.success) {
+          addLog(t('log.closeSimEnvFailedWithError', { error: getApiErrorMessage(closeRes) }))
+          return
         }
+        addLog(t('log.simEnvClosed'))
       } catch (closeErr) {
-        addLog(t('log.closeSimEnvException', { error: closeErr.message }))
-        // 如果优雅关闭异常，尝试强制停止
-        await forceStopSimulation()
+        addLog(t('log.closeSimEnvException', { error: getApiErrorMessage(closeErr) }))
       }
     } else {
       // 环境未运行，但可能进程还在，检查模拟状态
@@ -236,7 +233,7 @@ const forceStopSimulation = async () => {
       addLog(t('log.forceStopSimFailed', { error: stopRes.error || t('common.unknownError') }))
     }
   } catch (err) {
-    addLog(t('log.forceStopSimException', { error: err.message }))
+    addLog(t('log.forceStopSimException', { error: getApiErrorMessage(err) }))
   }
 }
 
@@ -266,7 +263,7 @@ const loadSimulationData = async () => {
       addLog(t('log.loadSimDataFailed', { error: simRes.error || t('common.unknownError') }))
     }
   } catch (err) {
-    addLog(t('log.loadException', { error: err.message }))
+    addLog(t('log.loadException', { error: getApiErrorMessage(err) }))
   }
 }
 
@@ -279,7 +276,7 @@ const loadGraph = async (graphId) => {
       addLog(t('log.graphDataLoadSuccess'))
     }
   } catch (err) {
-    addLog(t('log.graphLoadFailed', { error: err.message }))
+    addLog(t('log.graphLoadFailed', { error: getApiErrorMessage(err) }))
   } finally {
     graphLoading.value = false
   }

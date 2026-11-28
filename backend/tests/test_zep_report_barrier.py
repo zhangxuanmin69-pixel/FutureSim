@@ -211,6 +211,11 @@ def test_report_reader_lease_blocks_graph_start_and_delete(monkeypatch):
         ),
     )
     monkeypatch.setattr(
+        simulation_api,
+        "_check_simulation_launch_preflight",
+        lambda *_args: (True, {}),
+    )
+    monkeypatch.setattr(
         report_api.ProjectManager,
         "get_project",
         classmethod(lambda _cls, _project_id: project),
@@ -269,6 +274,15 @@ def test_report_reader_lease_blocks_graph_start_and_delete(monkeypatch):
         report_id = body["data"]["report_id"]
         assert get_graph_readers("graph-1") == [report_id]
         assert len(worker_targets) == 1
+        monkeypatch.setattr(
+            simulation_api.SimulationRunner,
+            "get_run_state",
+            classmethod(
+                lambda _cls, _simulation_id: SimpleNamespace(
+                    runner_status=RunnerStatus.IDLE
+                )
+            ),
+        )
 
         with app.test_request_context(
             "/api/simulation/start",

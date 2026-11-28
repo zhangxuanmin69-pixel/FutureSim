@@ -19,6 +19,12 @@ def test_manual_stop_surfaces_graph_ingestion_failure(monkeypatch):
     state = SimulationRunState(
         simulation_id="sim-1",
         runner_status=RunnerStatus.RUNNING,
+        process_pid=123,
+    )
+    monkeypatch.setattr(
+        runner_module.process_identity,
+        "verify_process_identity",
+        lambda identity: "EXITED",
     )
     saved = []
     monkeypatch.setattr(
@@ -83,6 +89,12 @@ def test_manual_stop_timeout_leaves_monitor_owned_state_stopping(monkeypatch):
     state = SimulationRunState(
         simulation_id="sim-timeout",
         runner_status=RunnerStatus.RUNNING,
+        process_pid=123,
+    )
+    monkeypatch.setattr(
+        runner_module.process_identity,
+        "verify_process_identity",
+        lambda identity: "EXITED",
     )
 
     class Monitor:
@@ -115,12 +127,15 @@ def test_manual_stop_timeout_leaves_monitor_owned_state_stopping(monkeypatch):
         SimulationRunner._manual_stop_requests.discard("sim-timeout")
 
 
-def test_failed_ingestion_finalization_can_be_retried(monkeypatch):
+def test_failed_ingestion_cleanup_preserves_terminal_state(monkeypatch):
+    simulation_id = "sim-retry"
     state = SimulationRunState(
-        simulation_id="sim-retry",
+        simulation_id=simulation_id,
         runner_status=RunnerStatus.FAILED,
         error="first drain timed out",
     )
+    saved = []
+    stopped = []
     monkeypatch.setattr(
         SimulationRunner,
         "get_run_state",
@@ -129,7 +144,15 @@ def test_failed_ingestion_finalization_can_be_retried(monkeypatch):
     monkeypatch.setattr(
         SimulationRunner,
         "_save_run_state",
-        classmethod(lambda _cls, _state: None),
+        classmethod(lambda _cls, _state: saved.append(_state.runner_status)),
+    )
+    monkeypatch.setattr(SimulationRunner, "_cleanup_done", False)
+    monkeypatch.setattr(SimulationRunner, "_processes", {})
+    monkeypatch.setattr(SimulationRunner, "_monitor_threads", {})
+    monkeypatch.setattr(
+        runner_module.ZepGraphMemoryManager,
+        "get_simulation_ids",
+        classmethod(lambda _cls: [simulation_id]),
     )
     monkeypatch.setattr(
         runner_module.ZepGraphMemoryManager,
@@ -139,18 +162,19 @@ def test_failed_ingestion_finalization_can_be_retried(monkeypatch):
     monkeypatch.setattr(
         runner_module.ZepGraphMemoryManager,
         "stop_updater",
-        classmethod(lambda _cls, _simulation_id: None),
+        classmethod(lambda _cls, _simulation_id: stopped.append(_simulation_id)),
     )
-    SimulationRunner._graph_memory_enabled["sim-retry"] = True
-    SimulationRunner._monitor_threads.pop("sim-retry", None)
+    SimulationRunner._graph_memory_enabled[simulation_id] = True
 
     try:
-        result = SimulationRunner.stop_simulation("sim-retry")
-        assert result.runner_status == RunnerStatus.STOPPED
-        assert result.error is None
+        SimulationRunner.cleanup_all_simulations()
+        assert state.runner_status == RunnerStatus.FAILED
+        assert state.error == "first drain timed out"
+        assert saved == []
+        assert stopped == [simulation_id]
     finally:
-        SimulationRunner._graph_memory_enabled.pop("sim-retry", None)
-        SimulationRunner._manual_stop_requests.discard("sim-retry")
+        SimulationRunner._graph_memory_enabled.pop(simulation_id, None)
+        SimulationRunner._manual_stop_requests.discard(simulation_id)
 
 
 def test_stop_api_keeps_pending_finalization_out_of_failed_state(monkeypatch):
@@ -182,8 +206,11 @@ def test_stop_api_keeps_pending_finalization_out_of_failed_state(monkeypatch):
     ):
         response, status = simulation_api.stop_simulation()
 
-    assert status == 202
-    assert response.get_json()["pending"] is True
+    assert status == 200
+    payload = response.get_json()
+    assert payload["pending"] is True
+    assert payload["code"] == "STOP_PENDING"
+    assert payload["retry_mode"] == "QUERY_ONLY"
     assert simulation.status == SimulationStatus.STOPPING
     assert saved == []
 
@@ -220,6 +247,11 @@ def test_force_restart_does_not_continue_while_old_ingestion_is_pending(monkeypa
             get_simulation=lambda _simulation_id: simulation,
             _save_simulation_state=lambda _state: None,
         ),
+    )
+    monkeypatch.setattr(
+        simulation_api,
+        "_check_simulation_launch_preflight",
+        lambda *_args: (True, {}),
     )
     monkeypatch.setattr(
         simulation_api,
@@ -343,6 +375,7 @@ def test_shutdown_terminates_producer_before_tail_read_and_updater_drain(
     state = SimulationRunState(
         simulation_id=simulation_id,
         runner_status=RunnerStatus.RUNNING,
+        process_pid=123,
     )
     events = []
 
@@ -394,6 +427,11 @@ def test_shutdown_terminates_producer_before_tail_read_and_updater_drain(
         ),
     )
     monkeypatch.setattr(
+        runner_module.process_identity,
+        "verify_process_identity",
+        lambda identity: "VERIFIED",
+    )
+    monkeypatch.setattr(
         runner_module.ZepGraphMemoryManager,
         "get_simulation_ids",
         classmethod(lambda _cls: [simulation_id]),
@@ -430,6 +468,12 @@ def test_shutdown_drain_failure_remains_failed_and_retryable(monkeypatch):
     state = SimulationRunState(
         simulation_id=simulation_id,
         runner_status=RunnerStatus.RUNNING,
+        process_pid=123,
+    )
+    monkeypatch.setattr(
+        runner_module.process_identity,
+        "verify_process_identity",
+        lambda identity: "EXITED",
     )
     updater = object()
 

@@ -77,6 +77,7 @@ import { getProject, getGraphData } from '../api/graph'
 import { getSimulation, getSimulationConfig, stopSimulation, closeSimulationEnv, getEnvStatus } from '../api/simulation'
 import LanguageSwitcher from '../components/LanguageSwitcher.vue'
 import { useI18n } from 'vue-i18n'
+import { getApiErrorMessage } from '../api/index'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -163,19 +164,18 @@ const handleGoBack = async () => {
     if (envStatusRes.success && envStatusRes.data?.env_alive) {
       addLog(t('log.closingSimEnv'))
       try {
-        await closeSimulationEnv({ 
+        const closeRes = await closeSimulationEnv({
           simulation_id: currentSimulationId.value,
           timeout: 10
         })
+        if (!closeRes.success) {
+          addLog(t('log.closeSimEnvFailedWithError', { error: getApiErrorMessage(closeRes) }))
+          return
+        }
         addLog(t('log.simEnvClosed'))
       } catch (closeErr) {
-        addLog(t('log.closeSimEnvFailed'))
-        try {
-          await stopSimulation({ simulation_id: currentSimulationId.value })
-          addLog(t('log.simForceStopSuccess'))
-        } catch (stopErr) {
-          addLog(t('log.forceStopFailed', { error: stopErr.message }))
-        }
+        addLog(t('log.closeSimEnvFailedWithError', { error: getApiErrorMessage(closeErr) }))
+        return
       }
     } else {
       // 环境未运行，检查是否需要停止进程
@@ -185,12 +185,12 @@ const handleGoBack = async () => {
           await stopSimulation({ simulation_id: currentSimulationId.value })
           addLog(t('log.simStopped'))
         } catch (err) {
-          addLog(t('log.stopSimFailed', { error: err.message }))
+          addLog(t('log.stopSimFailed', { error: getApiErrorMessage(err) }))
         }
       }
     }
   } catch (err) {
-    addLog(t('log.checkStatusFailed', { error: err.message }))
+    addLog(t('log.checkStatusFailed', { error: getApiErrorMessage(err) }))
   }
   
   // 返回到 Step 2 (环境搭建)
@@ -241,7 +241,7 @@ const loadSimulationData = async () => {
       addLog(t('log.loadSimDataFailed', { error: simRes.error || t('common.unknownError') }))
     }
   } catch (err) {
-    addLog(t('log.loadException', { error: err.message }))
+    addLog(t('log.loadException', { error: getApiErrorMessage(err) }))
   }
 }
 
@@ -261,7 +261,7 @@ const loadGraph = async (graphId) => {
       }
     }
   } catch (err) {
-    addLog(t('log.graphLoadFailed', { error: err.message }))
+    addLog(t('log.graphLoadFailed', { error: getApiErrorMessage(err) }))
   } finally {
     graphLoading.value = false
   }

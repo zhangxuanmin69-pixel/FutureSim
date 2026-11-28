@@ -369,6 +369,11 @@ def test_graph_reset_and_memory_start_cannot_cross_between_delete_and_clear(
     )
     monkeypatch.setattr(simulation_api, "SimulationManager", Simulations)
     monkeypatch.setattr(
+        simulation_api,
+        "_check_simulation_launch_preflight",
+        lambda *_args: (True, {}),
+    )
+    monkeypatch.setattr(
         simulation_api.ProjectManager,
         "get_project",
         classmethod(lambda _cls, _project_id: project),
