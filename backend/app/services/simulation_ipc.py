@@ -12,6 +12,10 @@ import os
 import json
 import time
 import uuid
+import hashlib
+import math
+import re
+import tempfile
 from typing import Dict, Any, Optional, List
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -20,6 +24,96 @@ from enum import Enum
 from ..utils.logger import get_logger
 
 logger = get_logger('mirofish.simulation_ipc')
+
+_COMMAND_ID_PATTERN = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+)
+_TERMINAL_ENV_STATUSES = {"closed", "failed"}
+
+
+class IPCCommandConflict(ValueError):
+    """The same command ID was reused with different command content."""
+
+
+class IPCResponseConflict(ValueError):
+    """An existing response does not match the command or conflicts with a new result."""
+
+
+def validate_command_id(command_id: str) -> str:
+    if not isinstance(command_id, str) or not _COMMAND_ID_PATTERN.fullmatch(command_id):
+        raise ValueError("command_id must be a canonical lowercase UUIDv4")
+    return command_id
+
+
+def compute_command_fingerprint(command_type: "CommandType", args: Dict[str, Any]) -> str:
+    if not isinstance(command_type, CommandType):
+        raise ValueError("command_type must be a CommandType")
+    if not isinstance(args, dict):
+        raise ValueError("args must be an object")
+    try:
+        payload = json.dumps(
+            {"command_type": command_type.value, "args": args},
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    except (TypeError, ValueError) as error:
+        raise ValueError("command args must be JSON serializable") from error
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _validate_timeout(timeout: float) -> None:
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+        raise ValueError("timeout must be a finite non-negative number")
+    if not math.isfinite(timeout) or timeout < 0:
+        raise ValueError("timeout must be a finite non-negative number")
+
+
+def atomic_write_json(path: str, payload: Dict[str, Any]) -> None:
+    directory = os.path.dirname(path)
+    os.makedirs(directory, exist_ok=True)
+    fd, temporary_path = tempfile.mkstemp(
+        prefix=f".{os.path.basename(path)}.",
+        suffix=".tmp",
+        dir=directory,
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            json.dump(payload, file, ensure_ascii=False, indent=2)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary_path, path)
+    except Exception:
+        try:
+            os.remove(temporary_path)
+        except OSError:
+            pass
+        raise
+
+
+def atomic_write_json_once(path: str, payload: Dict[str, Any]) -> bool:
+    directory = os.path.dirname(path)
+    os.makedirs(directory, exist_ok=True)
+    fd, temporary_path = tempfile.mkstemp(
+        prefix=f".{os.path.basename(path)}.",
+        suffix=".tmp",
+        dir=directory,
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            json.dump(payload, file, ensure_ascii=False, indent=2)
+            file.flush()
+            os.fsync(file.fileno())
+        try:
+            os.link(temporary_path, path)
+        except FileExistsError:
+            return False
+        return True
+    finally:
+        try:
+            os.remove(temporary_path)
+        except OSError:
+            pass
 
 
 class CommandType(str, Enum):
@@ -43,6 +137,7 @@ class IPCCommand:
     command_id: str
     command_type: CommandType
     args: Dict[str, Any]
+    fingerprint: str
     timestamp: str = field(default_factory=lambda: datetime.now().isoformat())
     
     def to_dict(self) -> Dict[str, Any]:
@@ -50,15 +145,26 @@ class IPCCommand:
             "command_id": self.command_id,
             "command_type": self.command_type.value,
             "args": self.args,
+            "fingerprint": self.fingerprint,
             "timestamp": self.timestamp
         }
     
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'IPCCommand':
+        if not isinstance(data, dict):
+            raise ValueError("IPC command must be an object")
+        command_id = validate_command_id(data["command_id"])
+        command_type = CommandType(data["command_type"])
+        args = data.get("args", {})
+        expected_fingerprint = compute_command_fingerprint(command_type, args)
+        fingerprint = data.get("fingerprint")
+        if fingerprint != expected_fingerprint:
+            raise ValueError("IPC command fingerprint mismatch")
         return cls(
-            command_id=data["command_id"],
-            command_type=CommandType(data["command_type"]),
-            args=data.get("args", {}),
+            command_id=command_id,
+            command_type=command_type,
+            args=args,
+            fingerprint=fingerprint,
             timestamp=data.get("timestamp", datetime.now().isoformat())
         )
 
@@ -83,8 +189,10 @@ class IPCResponse:
     
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'IPCResponse':
+        if not isinstance(data, dict):
+            raise ValueError("IPC response must be an object")
         return cls(
-            command_id=data["command_id"],
+            command_id=validate_command_id(data["command_id"]),
             status=CommandStatus(data["status"]),
             result=data.get("result"),
             error=data.get("error"),
@@ -109,17 +217,42 @@ class SimulationIPCClient:
         self.simulation_dir = simulation_dir
         self.commands_dir = os.path.join(simulation_dir, "ipc_commands")
         self.responses_dir = os.path.join(simulation_dir, "ipc_responses")
-        
-        # 确保目录存在
-        os.makedirs(self.commands_dir, exist_ok=True)
-        os.makedirs(self.responses_dir, exist_ok=True)
+        self.last_command_id: Optional[str] = None
     
+    def get_existing_response(self, command_id: str) -> Optional[IPCResponse]:
+        """Read validated response evidence without creating or deleting files."""
+        command_id = validate_command_id(command_id)
+        command_file = os.path.join(self.commands_dir, f"{command_id}.json")
+        response_file = os.path.join(self.responses_dir, f"{command_id}.json")
+        if not os.path.exists(command_file):
+            if os.path.exists(response_file):
+                raise IPCResponseConflict("existing IPC response has no command evidence")
+            return None
+        try:
+            with open(command_file, 'r', encoding='utf-8') as f:
+                command = IPCCommand.from_dict(json.load(f))
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError, OSError) as error:
+            raise IPCCommandConflict("existing IPC command is invalid") from error
+        if command.command_id != command_id:
+            raise IPCCommandConflict("IPC command command_id mismatch")
+        if not os.path.exists(response_file):
+            return None
+        try:
+            with open(response_file, 'r', encoding='utf-8') as f:
+                response = IPCResponse.from_dict(json.load(f))
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError, OSError) as error:
+            raise IPCResponseConflict("existing IPC response is invalid") from error
+        if response.command_id != command_id:
+            raise IPCResponseConflict("IPC response command_id mismatch")
+        return response
+
     def send_command(
         self,
         command_type: CommandType,
         args: Dict[str, Any],
         timeout: float = 60.0,
-        poll_interval: float = 0.5
+        poll_interval: float = 0.5,
+        command_id: Optional[str] = None
     ) -> IPCResponse:
         """
         发送命令并等待响应
@@ -129,62 +262,84 @@ class SimulationIPCClient:
             args: 命令参数
             timeout: 超时时间（秒）
             poll_interval: 轮询间隔（秒）
+            command_id: 可选，复用已有命令ID进行幂等重试
             
         Returns:
             IPCResponse
             
         Raises:
-            TimeoutError: 等待响应超时
+            TimeoutError: 等待响应超时；异常对象携带 command_id，命令文件保留以便重试
         """
-        command_id = str(uuid.uuid4())
+        if command_id is None:
+            command_id = str(uuid.uuid4())
+        command_id = validate_command_id(command_id)
+        _validate_timeout(timeout)
+        if isinstance(poll_interval, bool) or not isinstance(poll_interval, (int, float)):
+            raise ValueError("poll_interval must be a finite non-negative number")
+        if not math.isfinite(poll_interval) or poll_interval < 0:
+            raise ValueError("poll_interval must be a finite non-negative number")
+        fingerprint = compute_command_fingerprint(command_type, args)
+        self.last_command_id = command_id
         command = IPCCommand(
             command_id=command_id,
             command_type=command_type,
-            args=args
+            args=args,
+            fingerprint=fingerprint,
         )
         
-        # 写入命令文件
         command_file = os.path.join(self.commands_dir, f"{command_id}.json")
-        with open(command_file, 'w', encoding='utf-8') as f:
-            json.dump(command.to_dict(), f, ensure_ascii=False, indent=2)
-        
-        logger.info(f"发送IPC命令: {command_type.value}, command_id={command_id}")
-        
-        # 等待响应
         response_file = os.path.join(self.responses_dir, f"{command_id}.json")
+
+        if not os.path.exists(command_file) and os.path.exists(response_file):
+            raise IPCResponseConflict("existing IPC response has no command evidence")
+        created = atomic_write_json_once(command_file, command.to_dict())
+        if not created:
+            try:
+                with open(command_file, 'r', encoding='utf-8') as f:
+                    existing = IPCCommand.from_dict(json.load(f))
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError, OSError) as error:
+                raise IPCCommandConflict("existing IPC command is invalid") from error
+            if existing.command_id != command_id:
+                raise IPCCommandConflict("IPC command command_id mismatch")
+            if existing.command_type != command_type or existing.fingerprint != fingerprint:
+                raise IPCCommandConflict("IPC command content mismatch")
+            logger.info(f"复用已有IPC命令文件: command_id={command_id}")
+        else:
+            logger.info(f"发送IPC命令: {command_type.value}, command_id={command_id}")
+
+        if os.path.exists(response_file):
+            try:
+                with open(response_file, 'r', encoding='utf-8') as f:
+                    response = IPCResponse.from_dict(json.load(f))
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError, OSError) as error:
+                raise IPCResponseConflict("existing IPC response is invalid") from error
+            if response.command_id != command_id:
+                raise IPCResponseConflict("IPC response command_id mismatch")
+            logger.info(f"收到IPC响应(重试): command_id={command_id}, status={response.status.value}")
+            return response
+
         start_time = time.time()
         
         while time.time() - start_time < timeout:
             if os.path.exists(response_file):
                 try:
                     with open(response_file, 'r', encoding='utf-8') as f:
-                        response_data = json.load(f)
-                    response = IPCResponse.from_dict(response_data)
-                    
-                    # 清理命令和响应文件
-                    try:
-                        os.remove(command_file)
-                        os.remove(response_file)
-                    except OSError:
-                        pass
-                    
-                    logger.info(f"收到IPC响应: command_id={command_id}, status={response.status.value}")
-                    return response
-                except (json.JSONDecodeError, KeyError) as e:
-                    logger.warning(f"解析响应失败: {e}")
+                        response = IPCResponse.from_dict(json.load(f))
+                except (json.JSONDecodeError, KeyError, TypeError, ValueError, OSError) as error:
+                    raise IPCResponseConflict("IPC response is invalid") from error
+                if response.command_id != command_id:
+                    raise IPCResponseConflict("IPC response command_id mismatch")
+                logger.info(f"收到IPC响应: command_id={command_id}, status={response.status.value}")
+                return response
             
             time.sleep(poll_interval)
         
-        # 超时
+        # 超时：保留命令文件，调用方可凭 command_id 安全重试
         logger.error(f"等待IPC响应超时: command_id={command_id}")
         
-        # 清理命令文件
-        try:
-            os.remove(command_file)
-        except OSError:
-            pass
-        
-        raise TimeoutError(f"等待命令响应超时 ({timeout}秒)")
+        timeout_error = TimeoutError(f"等待命令响应超时 ({timeout}秒)")
+        timeout_error.command_id = command_id
+        raise timeout_error
     
     def send_interview(
         self,
@@ -251,12 +406,17 @@ class SimulationIPCClient:
             timeout=timeout
         )
     
-    def send_close_env(self, timeout: float = 30.0) -> IPCResponse:
+    def send_close_env(
+        self,
+        timeout: float = 30.0,
+        command_id: Optional[str] = None
+    ) -> IPCResponse:
         """
         发送关闭环境命令
         
         Args:
             timeout: 超时时间
+            command_id: 可选，重试时复用同一命令ID
             
         Returns:
             IPCResponse
@@ -264,7 +424,8 @@ class SimulationIPCClient:
         return self.send_command(
             command_type=CommandType.CLOSE_ENV,
             args={},
-            timeout=timeout
+            timeout=timeout,
+            command_id=command_id
         )
     
     def check_env_alive(self) -> bool:
@@ -280,7 +441,7 @@ class SimulationIPCClient:
         try:
             with open(status_file, 'r', encoding='utf-8') as f:
                 status = json.load(f)
-            return status.get("status") == "alive"
+            return isinstance(status, dict) and status.get("status") == "alive"
         except (json.JSONDecodeError, OSError):
             return False
 
@@ -302,32 +463,35 @@ class SimulationIPCServer:
         self.simulation_dir = simulation_dir
         self.commands_dir = os.path.join(simulation_dir, "ipc_commands")
         self.responses_dir = os.path.join(simulation_dir, "ipc_responses")
-        
-        # 确保目录存在
-        os.makedirs(self.commands_dir, exist_ok=True)
-        os.makedirs(self.responses_dir, exist_ok=True)
-        
-        # 环境状态
         self._running = False
     
     def start(self):
         """标记服务器为运行状态"""
+        self.update_env_status("alive")
         self._running = True
-        self._update_env_status("alive")
     
     def stop(self):
         """标记服务器为停止状态"""
         self._running = False
-        self._update_env_status("stopped")
+        self.update_env_status("stopped")
     
-    def _update_env_status(self, status: str):
+    def update_env_status(self, status: str, details: Optional[Dict[str, Any]] = None):
         """更新环境状态文件"""
         status_file = os.path.join(self.simulation_dir, "env_status.json")
-        with open(status_file, 'w', encoding='utf-8') as f:
-            json.dump({
-                "status": status,
-                "timestamp": datetime.now().isoformat()
-            }, f, ensure_ascii=False, indent=2)
+        if os.path.exists(status_file):
+            try:
+                with open(status_file, 'r', encoding='utf-8') as f:
+                    current = json.load(f)
+            except (json.JSONDecodeError, OSError) as error:
+                raise RuntimeError("existing environment status is invalid") from error
+            if not isinstance(current, dict):
+                raise RuntimeError("existing environment status is invalid")
+            if current.get("status") in _TERMINAL_ENV_STATUSES:
+                raise RuntimeError("environment terminal status cannot be overwritten")
+        payload = dict(details or {})
+        payload["status"] = status
+        payload["timestamp"] = datetime.now().isoformat()
+        atomic_write_json(status_file, payload)
     
     def poll_commands(self) -> Optional[IPCCommand]:
         """
@@ -342,9 +506,16 @@ class SimulationIPCServer:
         # 按时间排序获取命令文件
         command_files = []
         for filename in os.listdir(self.commands_dir):
-            if filename.endswith('.json'):
-                filepath = os.path.join(self.commands_dir, filename)
-                command_files.append((filepath, os.path.getmtime(filepath)))
+            if not filename.endswith('.json'):
+                continue
+            try:
+                command_id = validate_command_id(filename[:-5])
+            except ValueError:
+                continue
+            if os.path.exists(os.path.join(self.responses_dir, f"{command_id}.json")):
+                continue
+            filepath = os.path.join(self.commands_dir, filename)
+            command_files.append((filepath, os.path.getmtime(filepath)))
         
         command_files.sort(key=lambda x: x[1])
         
@@ -352,8 +523,11 @@ class SimulationIPCServer:
             try:
                 with open(filepath, 'r', encoding='utf-8') as f:
                     data = json.load(f)
-                return IPCCommand.from_dict(data)
-            except (json.JSONDecodeError, KeyError, OSError) as e:
+                command = IPCCommand.from_dict(data)
+                if command.command_id != os.path.basename(filepath)[:-5]:
+                    raise ValueError("IPC command filename and payload command_id mismatch")
+                return command
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError, OSError) as e:
                 logger.warning(f"读取命令文件失败: {filepath}, {e}")
                 continue
         
@@ -366,16 +540,32 @@ class SimulationIPCServer:
         Args:
             response: IPC响应
         """
-        response_file = os.path.join(self.responses_dir, f"{response.command_id}.json")
-        with open(response_file, 'w', encoding='utf-8') as f:
-            json.dump(response.to_dict(), f, ensure_ascii=False, indent=2)
-        
-        # 删除命令文件
-        command_file = os.path.join(self.commands_dir, f"{response.command_id}.json")
+        command_id = validate_command_id(response.command_id)
+        command_file = os.path.join(self.commands_dir, f"{command_id}.json")
         try:
-            os.remove(command_file)
-        except OSError:
-            pass
+            with open(command_file, 'r', encoding='utf-8') as f:
+                command = IPCCommand.from_dict(json.load(f))
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError, OSError) as error:
+            raise IPCResponseConflict("IPC response requires valid command evidence") from error
+        if command.command_id != command_id:
+            raise IPCResponseConflict("IPC response command evidence identity mismatch")
+
+        response_file = os.path.join(self.responses_dir, f"{command_id}.json")
+        payload = response.to_dict()
+        if atomic_write_json_once(response_file, payload):
+            return
+        try:
+            with open(response_file, 'r', encoding='utf-8') as f:
+                existing = IPCResponse.from_dict(json.load(f))
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError, OSError) as error:
+            raise IPCResponseConflict("existing IPC response is invalid") from error
+        existing_payload = existing.to_dict()
+        if existing.command_id != command_id or {
+            key: value for key, value in existing_payload.items() if key != "timestamp"
+        } != {
+            key: value for key, value in payload.items() if key != "timestamp"
+        }:
+            raise IPCResponseConflict("IPC response content mismatch")
     
     def send_success(self, command_id: str, result: Dict[str, Any]):
         """发送成功响应"""

@@ -89,6 +89,12 @@ _project_root = os.path.abspath(os.path.join(_backend_dir, '..'))
 sys.path.insert(0, _scripts_dir)
 sys.path.insert(0, _backend_dir)
 
+from app.services.simulation_ipc import (
+    CommandStatus as IPCCommandStatus,
+    IPCResponse,
+    SimulationIPCServer,
+)
+
 # 加载项目根目录的 .env 文件（包含 LLM_API_KEY 等配置）
 from dotenv import load_dotenv
 _env_file = os.path.join(_project_root, '.env')
@@ -235,67 +241,68 @@ class ParallelIPCHandler:
         self.reddit_env = reddit_env
         self.reddit_agent_graph = reddit_agent_graph
         
-        self.commands_dir = os.path.join(simulation_dir, IPC_COMMANDS_DIR)
-        self.responses_dir = os.path.join(simulation_dir, IPC_RESPONSES_DIR)
+        self.ipc_server = SimulationIPCServer(simulation_dir)
+        self.commands_dir = self.ipc_server.commands_dir
+        self.responses_dir = self.ipc_server.responses_dir
         self.status_file = os.path.join(simulation_dir, ENV_STATUS_FILE)
-        
-        # 确保目录存在
-        os.makedirs(self.commands_dir, exist_ok=True)
-        os.makedirs(self.responses_dir, exist_ok=True)
+        self.close_attempted = set()
+        self.closed_platforms = set()
+        self.close_results = {}
+        self.close_confirmed = False
     
-    def update_status(self, status: str):
+    def update_status(self, status: str, platform_states: Optional[Dict[str, str]] = None):
         """更新环境状态"""
-        with open(self.status_file, 'w', encoding='utf-8') as f:
-            json.dump({
-                "status": status,
-                "twitter_available": self.twitter_env is not None,
-                "reddit_available": self.reddit_env is not None,
-                "timestamp": datetime.now().isoformat()
-            }, f, ensure_ascii=False, indent=2)
+        details = {
+            "twitter_available": self.twitter_env is not None,
+            "reddit_available": self.reddit_env is not None,
+        }
+        if platform_states is not None:
+            details["platform_states"] = platform_states
+        self.ipc_server.update_env_status(status, details)
+
+    async def close_environment(self) -> bool:
+        environments = {
+            "twitter": self.twitter_env,
+            "reddit": self.reddit_env,
+        }
+        available = {name for name, env in environments.items() if env is not None}
+        if not available:
+            return True
+        if available.issubset(self.close_attempted) and self.close_confirmed:
+            return available.issubset(self.closed_platforms)
+        for platform in ("twitter", "reddit"):
+            env = environments[platform]
+            if env is None or platform in self.close_attempted:
+                continue
+            self.close_attempted.add(platform)
+            try:
+                await env.close()
+            except Exception:
+                self.close_results[platform] = "failed"
+                continue
+            self.closed_platforms.add(platform)
+            self.close_results[platform] = "closed"
+        success = available.issubset(self.closed_platforms)
+        try:
+            self.update_status("closed" if success else "unknown", self.close_results)
+        except Exception:
+            return False
+        self.close_confirmed = success
+        return success
     
     def poll_command(self) -> Optional[Dict[str, Any]]:
         """轮询获取待处理命令"""
-        if not os.path.exists(self.commands_dir):
-            return None
-        
-        # 获取命令文件（按时间排序）
-        command_files = []
-        for filename in os.listdir(self.commands_dir):
-            if filename.endswith('.json'):
-                filepath = os.path.join(self.commands_dir, filename)
-                command_files.append((filepath, os.path.getmtime(filepath)))
-        
-        command_files.sort(key=lambda x: x[1])
-        
-        for filepath, _ in command_files:
-            try:
-                with open(filepath, 'r', encoding='utf-8') as f:
-                    return json.load(f)
-            except (json.JSONDecodeError, OSError):
-                continue
-        
-        return None
+        command = self.ipc_server.poll_commands()
+        return command.to_dict() if command else None
     
     def send_response(self, command_id: str, status: str, result: Dict = None, error: str = None):
         """发送响应"""
-        response = {
-            "command_id": command_id,
-            "status": status,
-            "result": result,
-            "error": error,
-            "timestamp": datetime.now().isoformat()
-        }
-        
-        response_file = os.path.join(self.responses_dir, f"{command_id}.json")
-        with open(response_file, 'w', encoding='utf-8') as f:
-            json.dump(response, f, ensure_ascii=False, indent=2)
-        
-        # 删除命令文件
-        command_file = os.path.join(self.commands_dir, f"{command_id}.json")
-        try:
-            os.remove(command_file)
-        except OSError:
-            pass
+        self.ipc_server.send_response(IPCResponse(
+            command_id=command_id,
+            status=IPCCommandStatus(status),
+            result=result,
+            error=error,
+        ))
     
     def _get_env_and_graph(self, platform: str):
         """
@@ -593,8 +600,18 @@ class ParallelIPCHandler:
             
         elif command_type == CommandType.CLOSE_ENV:
             print("收到关闭环境命令")
-            self.send_response(command_id, "completed", result={"message": "环境即将关闭"})
-            return False
+            if self.twitter_env is None and self.reddit_env is None:
+                self.send_response(command_id, "failed", error="没有可用的模拟环境")
+                return True
+            if await self.close_environment():
+                self.send_response(command_id, "completed", result={
+                    "environment_state": "CLOSED",
+                    "platform_states": dict(self.close_results),
+                    "message": "环境已关闭",
+                })
+                return False
+            self.send_response(command_id, "failed", error="环境关闭未确认")
+            return True
         
         else:
             self.send_response(command_id, "failed", error=f"未知命令类型: {command_type}")
@@ -1131,9 +1148,10 @@ async def run_twitter_simulation(
     
     # OASIS Twitter使用CSV格式
     profile_path = os.path.join(simulation_dir, "twitter_profiles.csv")
-    if not os.path.exists(profile_path):
-        log_info(f"错误: Profile文件不存在: {profile_path}")
-        return result
+    if not os.path.exists(profile_path) or os.path.getsize(profile_path) == 0:
+        message = f"Profile文件不存在或为空: {profile_path}"
+        log_info(f"错误: {message}")
+        raise RuntimeError(message)
     
     result.agent_graph = await generate_twitter_agent_graph(
         profile_path=profile_path,
@@ -1322,9 +1340,10 @@ async def run_reddit_simulation(
     model = create_model(config, use_boost=True)
     
     profile_path = os.path.join(simulation_dir, "reddit_profiles.json")
-    if not os.path.exists(profile_path):
-        log_info(f"错误: Profile文件不存在: {profile_path}")
-        return result
+    if not os.path.exists(profile_path) or os.path.getsize(profile_path) == 0:
+        message = f"Profile文件不存在或为空: {profile_path}"
+        log_info(f"错误: {message}")
+        raise RuntimeError(message)
     
     result.agent_graph = await generate_reddit_agent_graph(
         profile_path=profile_path,
@@ -1533,6 +1552,25 @@ async def main():
     config = load_config(args.config)
     simulation_dir = os.path.dirname(args.config) or "."
     wait_for_commands = not args.no_wait
+
+    if args.twitter_only:
+        required_profiles = [("Twitter", "twitter_profiles.csv")]
+    elif args.reddit_only:
+        required_profiles = [("Reddit", "reddit_profiles.json")]
+    else:
+        required_profiles = [
+            ("Twitter", "twitter_profiles.csv"),
+            ("Reddit", "reddit_profiles.json"),
+        ]
+
+    for platform_name, filename in required_profiles:
+        profile_path = os.path.join(simulation_dir, filename)
+        if not os.path.exists(profile_path) or os.path.getsize(profile_path) == 0:
+            print(
+                f"错误: {platform_name} Profile文件不存在或为空: {profile_path}",
+                file=sys.stderr
+            )
+            sys.exit(2)
     
     # 初始化日志配置（禁用 OASIS 日志，清理旧文件）
     init_logging_for_simulation(simulation_dir)
@@ -1592,6 +1630,14 @@ async def main():
     log_manager.info("=" * 60)
     log_manager.info(f"模拟循环完成! 总耗时: {total_elapsed:.1f}秒")
     
+    ipc_handler = ParallelIPCHandler(
+        simulation_dir=simulation_dir,
+        twitter_env=twitter_result.env if twitter_result else None,
+        twitter_agent_graph=twitter_result.agent_graph if twitter_result else None,
+        reddit_env=reddit_result.env if reddit_result else None,
+        reddit_agent_graph=reddit_result.agent_graph if reddit_result else None,
+    )
+
     # 是否进入等待命令模式
     if wait_for_commands:
         log_manager.info("")
@@ -1599,15 +1645,7 @@ async def main():
         log_manager.info("进入等待命令模式 - 环境保持运行")
         log_manager.info("支持的命令: interview, batch_interview, close_env")
         log_manager.info("=" * 60)
-        
-        # 创建IPC处理器
-        ipc_handler = ParallelIPCHandler(
-            simulation_dir=simulation_dir,
-            twitter_env=twitter_result.env if twitter_result else None,
-            twitter_agent_graph=twitter_result.agent_graph if twitter_result else None,
-            reddit_env=reddit_result.env if reddit_result else None,
-            reddit_agent_graph=reddit_result.agent_graph if reddit_result else None
-        )
+
         ipc_handler.update_status("alive")
         
         # 等待命令循环（使用全局 _shutdown_event）
@@ -1630,15 +1668,14 @@ async def main():
             print(f"\n命令处理出错: {e}")
         
         log_manager.info("\n关闭环境...")
-        ipc_handler.update_status("stopped")
-    
+
     # 关闭环境
+    if not await ipc_handler.close_environment():
+        raise RuntimeError("环境关闭未确认")
+
     if twitter_result and twitter_result.env:
-        await twitter_result.env.close()
         log_manager.info("[Twitter] 环境已关闭")
-    
     if reddit_result and reddit_result.env:
-        await reddit_result.env.close()
         log_manager.info("[Reddit] 环境已关闭")
     
     log_manager.info("=" * 60)
@@ -1683,12 +1720,20 @@ def setup_signal_handlers(loop=None):
 
 if __name__ == "__main__":
     setup_signal_handlers()
+    exit_code = 0
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
         print("\n程序被中断")
-    except SystemExit:
-        pass
+    except SystemExit as error:
+        if isinstance(error.code, int):
+            exit_code = error.code
+        elif error.code is not None:
+            print(f"错误: {error.code}", file=sys.stderr)
+            exit_code = 1
+    except Exception as error:
+        print(f"模拟进程异常退出: {error}", file=sys.stderr)
+        exit_code = 1
     finally:
         # 清理 multiprocessing 资源跟踪器（防止退出时的警告）
         try:
@@ -1697,3 +1742,4 @@ if __name__ == "__main__":
         except Exception:
             pass
         print("模拟进程已退出")
+    sys.exit(exit_code)

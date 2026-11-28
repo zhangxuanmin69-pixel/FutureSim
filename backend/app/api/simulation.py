@@ -4,6 +4,8 @@ Step2: Zep实体读取与过滤、OASIS模拟准备与运行（全程自动化�
 """
 
 import os
+import math
+import uuid
 import traceback
 from contextlib import nullcontext
 from flask import request, jsonify, send_file
@@ -13,10 +15,18 @@ from ..config import Config
 from ..services.zep_entity_reader import ZepEntityReader
 from ..services.oasis_profile_generator import OasisProfileGenerator
 from ..services.simulation_manager import SimulationManager, SimulationStatus
+from ..services.simulation_ipc import (
+    IPCCommandConflict,
+    IPCResponseConflict,
+    validate_command_id,
+)
 from ..services.simulation_runner import (
     SimulationRunner,
     RunnerStatus,
+    SimulationStartStateConflict,
     SimulationStopPending,
+    SimulationStopRecoveryUnknown,
+    SimulationStopStateConflict,
 )
 from ..services.zep_graph_memory_updater import ZepGraphMemoryManager
 from ..utils.logger import get_logger
@@ -384,6 +394,97 @@ def _check_simulation_prepared(simulation_id: str) -> tuple:
             
     except Exception as e:
         return False, {"reason": f"读取状态文件失败: {str(e)}"}
+
+
+def _check_simulation_launch_preflight(simulation_id: str, state, platform: str) -> tuple:
+    """
+    启动前的平台级产物校验。
+
+    与 _check_simulation_prepared 不同：本函数按“本次请求的平台”校验
+    Profile 与配置，并要求准备标志位为真；READY 状态不再豁免。
+    """
+    import json as _json
+
+    simulation_dir = os.path.join(Config.OASIS_SIMULATION_DATA_DIR, simulation_id)
+    missing_files = []
+    details = []
+
+    platform_files = {
+        "twitter": ("enable_twitter", "twitter_profiles.csv"),
+        "reddit": ("enable_reddit", "reddit_profiles.json"),
+    }
+    if platform == "parallel":
+        requested_platforms = ["twitter", "reddit"]
+    else:
+        requested_platforms = [platform]
+
+    for name in requested_platforms:
+        flag_name, filename = platform_files[name]
+        if not getattr(state, flag_name, False):
+            details.append(f"{flag_name} is false for requested platform {platform}")
+
+        profile_path = os.path.join(simulation_dir, filename)
+        if not os.path.exists(profile_path):
+            missing_files.append(filename)
+            continue
+        if os.path.getsize(profile_path) == 0:
+            missing_files.append(filename)
+            continue
+
+        try:
+            if filename.endswith(".json"):
+                with open(profile_path, 'r', encoding='utf-8') as f:
+                    profiles = _json.load(f)
+                if not isinstance(profiles, list) or not profiles:
+                    details.append(f"{filename} is empty or not a JSON list")
+            else:
+                with open(profile_path, 'r', encoding='utf-8') as f:
+                    rows = [line for line in f if line.strip()]
+                if len(rows) < 2:
+                    details.append(f"{filename} has no profile rows")
+        except (ValueError, OSError):
+            details.append(f"{filename} is not readable or not valid JSON")
+
+    if not getattr(state, "profiles_generated", False):
+        details.append("profiles_generated is false")
+    if not getattr(state, "config_generated", False):
+        details.append("config_generated is false")
+
+    config_path = os.path.join(simulation_dir, "simulation_config.json")
+    if not os.path.exists(config_path):
+        missing_files.append("simulation_config.json")
+    else:
+        try:
+            with open(config_path, 'r', encoding='utf-8') as f:
+                config = _json.load(f)
+        except (ValueError, OSError):
+            details.append("simulation_config.json is not valid JSON")
+            config = None
+
+        if config is not None:
+            if not isinstance(config, dict):
+                details.append("simulation_config.json is not a JSON object")
+            else:
+                if not isinstance(config.get("time_config"), dict):
+                    details.append("simulation_config.json missing time_config object")
+                agent_configs = config.get("agent_configs")
+                if not isinstance(agent_configs, list) or not agent_configs:
+                    details.append("simulation_config.json has no agent_configs")
+
+    if missing_files or details:
+        return False, {
+            "code": "PREFLIGHT_FAILED",
+            "stage": "launch_preflight",
+            "simulation_id": simulation_id,
+            "platform": platform,
+            "missing_files": missing_files,
+            "details": details,
+        }
+
+    return True, {
+        "simulation_id": simulation_id,
+        "platform": platform,
+    }
 
 
 @simulation_bp.route('/prepare', methods=['POST'])
@@ -1498,6 +1599,39 @@ def generate_profiles():
 
 # ============== 模拟运行控制接口 ==============
 
+def _control_error(http_status, code, message, retry_mode, **extra):
+    payload = {
+        "success": False,
+        "code": code,
+        "message": message,
+        "error": message,
+        "request_id": str(uuid.uuid4()),
+        "status": http_status,
+        "retryable": False,
+        "retry_mode": retry_mode,
+        **extra,
+    }
+    return jsonify(payload), http_status
+
+
+def _control_request_data():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return None, _control_error(
+            400, "INVALID_REQUEST", "Request body must be a JSON object", "FIX_REQUEST"
+        )
+    return data, None
+
+
+def _control_simulation_id(data):
+    simulation_id = data.get('simulation_id')
+    if not isinstance(simulation_id, str) or not simulation_id.strip():
+        return None, _control_error(
+            400, "INVALID_REQUEST", t('api.requireSimulationId'), "FIX_REQUEST"
+        )
+    return simulation_id, None
+
+
 @simulation_bp.route('/start', methods=['POST'])
 def start_simulation():
     """
@@ -1509,14 +1643,13 @@ def start_simulation():
             "platform": "parallel",                // 可选: twitter / reddit / parallel (默认)
             "max_rounds": 100,                     // 可选: 最大模拟轮数，用于截断过长的模拟
             "enable_graph_memory_update": false,   // 可选: 是否将Agent活动动态更新到Zep图谱记忆
-            "force": false                         // 可选: 强制重新开始（会停止运行中的模拟并清理日志）
+            "force": false                         // 可选: 强制重新开始（仅停止未结束的旧运行，不删除历史证据）
         }
 
     关于 force 参数：
-        - 启用后，如果模拟正在运行或已完成，会先停止并清理运行日志
-        - 清理的内容包括：run_state.json, actions.jsonl, simulation.log 等
-        - 不会清理配置文件（simulation_config.json）和 profile 文件
-        - 适用于需要重新运行模拟的场景
+        - 启用后，仅停止尚未结束的旧模拟；终态模拟不得重新启动
+        - 不删除 run_state.json、actions.jsonl、simulation.log、数据库或 IPC 证据
+        - 需要重新运行时创建新的 simulation_id
 
     关于 enable_graph_memory_update：
         - 启用后，模拟中所有Agent的活动（发帖、评论、点赞等）都会实时更新到Zep图谱
@@ -1540,60 +1673,127 @@ def start_simulation():
         }
     """
     try:
-        data = request.get_json() or {}
-
-        simulation_id = data.get('simulation_id')
-        if not simulation_id:
-            return jsonify({
-                "success": False,
-                "error": t('api.requireSimulationId')
-            }), 400
+        data, error_response = _control_request_data()
+        if error_response:
+            return error_response
+        simulation_id, error_response = _control_simulation_id(data)
+        if error_response:
+            return error_response
 
         platform = data.get('platform', 'parallel')
         max_rounds = data.get('max_rounds')  # 可选：最大模拟轮数
         enable_graph_memory_update = data.get('enable_graph_memory_update', False)  # 可选：是否启用图谱记忆更新
         force = data.get('force', False)  # 可选：强制重新开始
         if not isinstance(enable_graph_memory_update, bool):
-            return jsonify({
-                "success": False,
-                "error": "enable_graph_memory_update must be a JSON boolean",
-            }), 400
+            return _control_error(
+                400, "INVALID_REQUEST", "enable_graph_memory_update must be a JSON boolean", "FIX_REQUEST"
+            )
         if not isinstance(force, bool):
-            return jsonify({
-                "success": False,
-                "error": "force must be a JSON boolean",
-            }), 400
+            return _control_error(400, "INVALID_REQUEST", "force must be a JSON boolean", "FIX_REQUEST")
 
-        # 验证 max_rounds 参数
-        if max_rounds is not None:
-            try:
-                max_rounds = int(max_rounds)
-                if max_rounds <= 0:
-                    return jsonify({
-                        "success": False,
-                        "error": t('api.maxRoundsPositive')
-                    }), 400
-            except (ValueError, TypeError):
-                return jsonify({
-                    "success": False,
-                    "error": t('api.maxRoundsInvalid')
-                }), 400
+        if max_rounds is not None and (
+            isinstance(max_rounds, bool)
+            or not isinstance(max_rounds, int)
+            or max_rounds <= 0
+        ):
+            message = t('api.maxRoundsPositive') if isinstance(max_rounds, int) and not isinstance(max_rounds, bool) and max_rounds <= 0 else t('api.maxRoundsInvalid')
+            return _control_error(400, "INVALID_REQUEST", message, "FIX_REQUEST")
 
         if platform not in ['twitter', 'reddit', 'parallel']:
-            return jsonify({
-                "success": False,
-                "error": t('api.invalidPlatform', platform=platform)
-            }), 400
+            return _control_error(
+                400, "INVALID_REQUEST", t('api.invalidPlatform', platform=platform), "FIX_REQUEST"
+            )
 
         # 检查模拟是否已准备好
         manager = SimulationManager()
         state = manager.get_simulation(simulation_id)
 
         if not state:
-            return jsonify({
-                "success": False,
-                "error": t('api.simulationNotFound', id=simulation_id)
-            }), 404
+            return _control_error(
+                404, "SIMULATION_NOT_FOUND",
+                t('api.simulationNotFound', id=simulation_id), "NONE",
+            )
+
+        if state.status in {
+            SimulationStatus.COMPLETED,
+            SimulationStatus.STOPPED,
+            SimulationStatus.FAILED,
+        }:
+            return _control_error(
+                409, "RUN_STATE_CONFLICT", "终态模拟不得重新启动，历史证据保持不变",
+                "QUERY_ONLY", simulation_status=state.status.value,
+            )
+
+        preflight_ok, preflight_info = _check_simulation_launch_preflight(
+            simulation_id, state, platform
+        )
+        if not preflight_ok:
+            details = {
+                key: value
+                for key, value in preflight_info.items()
+                if key not in {"success", "code", "error", "message"}
+            }
+            return _control_error(
+                400,
+                preflight_info.get("code", "PREFLIGHT_FAILED"),
+                preflight_info.get("message") or preflight_info.get("error") or "Launch preflight failed",
+                "FIX_REQUEST",
+                **details,
+            )
+
+        run_state = SimulationRunner.get_run_state(simulation_id)
+        if run_state and run_state.runner_status in {
+            RunnerStatus.STOPPED,
+            RunnerStatus.COMPLETED,
+            RunnerStatus.FAILED,
+        }:
+            return _control_error(
+                409, "RUN_STATE_CONFLICT", "终态运行不得重新启动，历史证据保持不变",
+                "QUERY_ONLY", runner_status=run_state.runner_status.value,
+            )
+
+        updater = ZepGraphMemoryManager.get_updater(simulation_id)
+        if run_state and run_state.runner_status in {
+            RunnerStatus.STARTING,
+            RunnerStatus.RUNNING,
+            RunnerStatus.PAUSED,
+            RunnerStatus.STOPPING,
+        }:
+            if not force:
+                return _control_error(
+                    400, "RUN_STATE_CONFLICT", t('api.simRunningForceHint'),
+                    "FIX_REQUEST", runner_status=run_state.runner_status.value,
+                )
+            try:
+                SimulationRunner.stop_simulation(simulation_id)
+            except SimulationStopPending as error:
+                return _control_error(
+                    409, "STOP_PENDING", str(error), "QUERY_ONLY",
+                    pending=True, runner_status=run_state.runner_status.value,
+                )
+            except Exception as error:
+                return _control_error(
+                    409, "STOP_UNCONFIRMED",
+                    (
+                        "Cannot restart until the previous simulation "
+                        f"finalizes safely: {error}"
+                    ),
+                    "RECONCILE", runner_status=run_state.runner_status.value,
+                )
+            return _control_error(
+                409, "RUN_STATE_CONFLICT",
+                (
+                    "Existing simulation runs and evidence cannot be restarted "
+                    "in place; create a new simulation_id"
+                ),
+                "QUERY_ONLY", runner_status=run_state.runner_status.value,
+            )
+        if updater is not None:
+            return _control_error(
+                409, "RUN_STATE_CONFLICT",
+                "已有图谱写入器，当前 simulation_id 不得重新启动",
+                "QUERY_ONLY",
+            )
 
         force_restarted = False
         
@@ -1603,79 +1803,16 @@ def start_simulation():
             is_prepared, prepare_info = _check_simulation_prepared(simulation_id)
 
             if is_prepared:
-                run_state = SimulationRunner.get_run_state(simulation_id)
-                updater = ZepGraphMemoryManager.get_updater(simulation_id)
-                needs_finalization = bool(
-                    run_state
-                    and run_state.runner_status in {
-                        RunnerStatus.RUNNING,
-                        RunnerStatus.PAUSED,
-                        RunnerStatus.STOPPING,
-                        RunnerStatus.FAILED,
-                    }
-                    and (
-                        run_state.runner_status
-                        in {
-                            RunnerStatus.RUNNING,
-                            RunnerStatus.PAUSED,
-                            RunnerStatus.STOPPING,
-                        }
-                        or updater is not None
-                    )
-                )
-                if needs_finalization:
-                    if not force:
-                        return jsonify({
-                            "success": False,
-                            "error": t('api.simRunningForceHint')
-                        }), 400
-                    logger.info(f"强制模式：先完成旧模拟终止 {simulation_id}")
-                    try:
-                        stopped = SimulationRunner.stop_simulation(simulation_id)
-                    except SimulationStopPending as error:
-                        return jsonify({
-                            "success": False,
-                            "pending": True,
-                            "error": str(error),
-                        }), 409
-                    except Exception as error:
-                        return jsonify({
-                            "success": False,
-                            "error": (
-                                "Cannot restart until the previous simulation "
-                                f"finalizes safely: {error}"
-                            ),
-                        }), 409
-                    if stopped.runner_status != RunnerStatus.STOPPED:
-                        return jsonify({
-                            "success": False,
-                            "error": "Previous simulation did not reach STOPPED",
-                        }), 409
-
-                # 如果是强制模式，清理运行日志
-                if force:
-                    logger.info(f"强制模式：清理模拟日志 {simulation_id}")
-                    cleanup_result = SimulationRunner.cleanup_simulation_logs(simulation_id)
-                    if not cleanup_result.get("success"):
-                        return jsonify({
-                            "success": False,
-                            "error": (
-                                "Failed to clean previous simulation logs: "
-                                f"{cleanup_result.get('errors')}"
-                            ),
-                        }), 500
-                    force_restarted = True
-
-                # 进程不存在或已结束，重置状态为 ready
                 logger.info(f"模拟 {simulation_id} 准备工作已完成，重置状态为 ready（原状态: {state.status.value}）")
                 state.status = SimulationStatus.READY
                 manager._save_simulation_state(state)
             else:
                 # 准备工作未完成
-                return jsonify({
-                    "success": False,
-                    "error": t('api.simNotReady', status=state.status.value)
-                }), 400
+                return _control_error(
+                    400, "PREPARATION_REQUIRED",
+                    t('api.simNotReady', status=state.status.value), "FIX_REQUEST",
+                    simulation_status=state.status.value,
+                )
         
         # 获取图谱ID（用于图谱记忆更新）
         graph_id = None
@@ -1686,10 +1823,9 @@ def start_simulation():
             project = ProjectManager.get_project(state.project_id)
             graph_id = project.graph_id if project else None
             if not graph_id:
-                return jsonify({
-                    "success": False,
-                    "error": t('api.graphIdRequiredForMemory')
-                }), 400
+                return _control_error(
+                    400, "GRAPH_REQUIRED", t('api.graphIdRequiredForMemory'), "FIX_REQUEST"
+                )
 
         graph_guard = (
             graph_lifecycle_lock(graph_id)
@@ -1711,35 +1847,37 @@ def start_simulation():
                     refreshed_project.graph_id if refreshed_project else None
                 )
                 if current_graph_id != graph_id:
-                    return jsonify({
-                        "success": False,
-                        "error": (
+                    return _control_error(
+                        409, "GRAPH_STATE_CONFLICT",
+                        (
                             "The project graph changed while the simulation "
                             "was starting; retry after refreshing the project"
                         ),
-                    }), 409
+                        "QUERY_ONLY",
+                    )
                 if (
                     refreshed_state.graph_id
                     and refreshed_state.graph_id != current_graph_id
                 ):
-                    return jsonify({
-                        "success": False,
-                        "error": (
+                    return _control_error(
+                        409, "GRAPH_STATE_CONFLICT",
+                        (
                             "The simulation references an older graph; "
                             "prepare it again before enabling graph memory"
                         ),
-                    }), 409
+                        "FIX_REQUEST",
+                    )
                 active_reports = get_graph_readers(graph_id)
                 if active_reports:
-                    return jsonify({
-                        "success": False,
-                        "error": (
+                    return _control_error(
+                        409, "GRAPH_BUSY",
+                        (
                             "A report is currently reading this graph; wait "
                             "for report generation to finish before enabling "
                             "graph memory updates"
                         ),
-                        "active_reports": active_reports,
-                    }), 409
+                        "QUERY_ONLY", active_reports=active_reports,
+                    )
                 state = refreshed_state
                 logger.info(
                     "启用图谱记忆更新: simulation_id=%s, graph_id=%s",
@@ -1770,19 +1908,15 @@ def start_simulation():
             "data": response_data
         })
         
+    except SimulationStartStateConflict as e:
+        return _control_error(409, "RUN_STATE_CONFLICT", str(e), "QUERY_ONLY")
+
     except ValueError as e:
-        return jsonify({
-            "success": False,
-            "error": str(e)
-        }), 400
-        
+        return _control_error(400, "INVALID_REQUEST", str(e), "FIX_REQUEST")
+
     except Exception as e:
-        logger.error(f"启动模拟失败: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        logger.error(f"启动模拟失败: {str(e)}", exc_info=True)
+        return _control_error(500, "INTERNAL_ERROR", "Internal server error", "INCIDENT")
 
 
 @simulation_bp.route('/stop', methods=['POST'])
@@ -1806,58 +1940,44 @@ def stop_simulation():
         }
     """
     try:
-        data = request.get_json() or {}
-        
-        simulation_id = data.get('simulation_id')
-        if not simulation_id:
-            return jsonify({
-                "success": False,
-                "error": t('api.requireSimulationId')
-            }), 400
-        
+        data, error_response = _control_request_data()
+        if error_response:
+            return error_response
+        simulation_id, error_response = _control_simulation_id(data)
+        if error_response:
+            return error_response
+
         run_state = SimulationRunner.stop_simulation(simulation_id)
-        
-        # 更新模拟状态
-        manager = SimulationManager()
-        state = manager.get_simulation(simulation_id)
-        if state:
-            state.status = SimulationStatus.STOPPED
-            state.error = None
-            manager._save_simulation_state(state)
-        
+
         return jsonify({
             "success": True,
+            "request_id": str(uuid.uuid4()),
             "data": run_state.to_dict()
         })
 
     except SimulationStopPending as e:
-        return jsonify({
-            "success": False,
-            "pending": True,
-            "error": str(e),
-        }), 202
+        return _control_error(
+            200, "STOP_PENDING", str(e), "QUERY_ONLY", pending=True,
+        )
+
+    except SimulationStopRecoveryUnknown as e:
+        return _control_error(200, "STOP_UNCONFIRMED", str(e), "RECONCILE")
+
+    except SimulationStopStateConflict as e:
+        return _control_error(409, "RUN_STATE_CONFLICT", str(e), "QUERY_ONLY")
 
     except ValueError as e:
-        return jsonify({
-            "success": False,
-            "error": str(e)
-        }), 400
-        
+        if str(e).startswith("模拟不存在"):
+            return _control_error(404, "RUN_NOT_FOUND", str(e), "NONE")
+        return _control_error(409, "RUN_STATE_CONFLICT", str(e), "QUERY_ONLY")
+
+    except RuntimeError as e:
+        logger.error(f"停止模拟未确认: {str(e)}", exc_info=True)
+        return _control_error(200, "STOP_UNCONFIRMED", str(e), "RECONCILE")
+
     except Exception as e:
-        logger.error(f"停止模拟失败: {str(e)}")
-        simulation_id = (request.get_json(silent=True) or {}).get('simulation_id')
-        if simulation_id:
-            manager = SimulationManager()
-            state = manager.get_simulation(simulation_id)
-            if state:
-                state.status = SimulationStatus.FAILED
-                state.error = str(e)
-                manager._save_simulation_state(state)
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        logger.error(f"停止模拟失败: {str(e)}", exc_info=True)
+        return _control_error(500, "INTERNAL_ERROR", "Internal server error", "INCIDENT")
 
 
 # ============== 实时状态监控接口 ==============
@@ -2835,44 +2955,80 @@ def close_simulation_env():
         }
     """
     try:
-        data = request.get_json() or {}
-        
-        simulation_id = data.get('simulation_id')
+        data, error_response = _control_request_data()
+        if error_response:
+            return error_response
+        simulation_id, error_response = _control_simulation_id(data)
+        if error_response:
+            return error_response
         timeout = data.get('timeout', 30)
-        
-        if not simulation_id:
-            return jsonify({
-                "success": False,
-                "error": t('api.requireSimulationId')
-            }), 400
+        command_id = data.get('command_id')
+
+        if command_id is not None:
+            try:
+                command_id = validate_command_id(command_id)
+            except ValueError as error:
+                return _control_error(400, "INVALID_COMMAND_ID", str(error), "FIX_REQUEST")
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            return _control_error(
+                400, "INVALID_REQUEST", "timeout must be a finite positive number", "FIX_REQUEST"
+            )
         
         result = SimulationRunner.close_simulation_env(
             simulation_id=simulation_id,
-            timeout=timeout
+            timeout=timeout,
+            command_id=command_id
         )
         
-        # 更新模拟状态
         manager = SimulationManager()
         state = manager.get_simulation(simulation_id)
-        if state:
-            state.status = SimulationStatus.COMPLETED
-            manager._save_simulation_state(state)
-        
+        result["environment_closed"] = result.get("success") is True
+        result["simulation_completed"] = bool(
+            state and state.status == SimulationStatus.COMPLETED
+        )
+        result["simulation_status"] = state.status.value if state else None
+
+        request_id = str(uuid.uuid4())
+        if result.get("success") is False:
+            if result.get("code") == "CLOSE_STATE_UNKNOWN":
+                result["code"] = "CLOSE_UNCONFIRMED"
+            code = result.get("code") or "CLOSE_UNCONFIRMED"
+            retry_mode = "RECONCILE" if code == "CLOSE_UNCONFIRMED" else "QUERY_ONLY"
+            payload = {
+                **result,
+                "success": False,
+                "code": code,
+                "message": result.get("message") or "环境关闭结果未确认",
+                "request_id": request_id,
+                "status": 200,
+                "retryable": False,
+                "retry_mode": retry_mode,
+                "data": result,
+            }
+            payload["error"] = payload["message"]
+            return jsonify(payload), 200
+
         return jsonify({
-            "success": result.get("success", False),
-            "data": result
+            "success": True,
+            "data": result,
+            "request_id": request_id,
         })
-        
+
+    except (IPCCommandConflict, IPCResponseConflict) as e:
+        return _control_error(
+            409, "COMMAND_ID_CONFLICT", str(e), "QUERY_ONLY", command_id=command_id,
+        )
+
     except ValueError as e:
-        return jsonify({
-            "success": False,
-            "error": str(e)
-        }), 400
-        
+        if str(e).startswith("模拟不存在"):
+            return _control_error(404, "SIMULATION_NOT_FOUND", str(e), "NONE")
+        return _control_error(200, "CLOSE_UNCONFIRMED", str(e), "RECONCILE")
+
     except Exception as e:
-        logger.error(f"关闭环境失败: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        logger.error(f"关闭环境失败: {str(e)}", exc_info=True)
+        return _control_error(500, "INTERNAL_ERROR", "Internal server error", "INCIDENT")
