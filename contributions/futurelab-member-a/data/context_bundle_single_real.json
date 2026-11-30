@@ -1,0 +1,224 @@
+{
+  "schema_version": "1.0.0-draft",
+  "experiment_id": "wiki-artificial-intelligence-2025-09-01",
+  "dataset_version": "futuresim-wikipedia-pageviews-v0.1",
+  "dataset_sha256": "ed87341cd1b5148bd9ec35c5d2738e877f7490340193300ab951a9cf947314e1",
+  "topic": "Artificial_intelligence",
+  "metric": "daily_pageviews",
+  "unit": "views",
+  "cutoff_date": "2025-09-01",
+  "cutoff_time": "2025-09-01",
+  "cutoff_granularity": "day",
+  "cutoff_semantics": "historical_observation_date_inclusive",
+  "horizon_days": 7,
+  "target_start": "2025-09-02",
+  "target_end": "2025-09-08",
+  "target_definition": "next7_views_sum > last7_views_sum",
+  "history": [
+    {
+      "timestamp": "2025-08-05T00:00:00Z",
+      "value": 10011,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-06T00:00:00Z",
+      "value": 10344,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-07T00:00:00Z",
+      "value": 9991,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-08T00:00:00Z",
+      "value": 10870,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-09T00:00:00Z",
+      "value": 8380,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-10T00:00:00Z",
+      "value": 8365,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-11T00:00:00Z",
+      "value": 10875,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-12T00:00:00Z",
+      "value": 11024,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-13T00:00:00Z",
+      "value": 10722,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-14T00:00:00Z",
+      "value": 10383,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-15T00:00:00Z",
+      "value": 9251,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-16T00:00:00Z",
+      "value": 7957,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-17T00:00:00Z",
+      "value": 8106,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-18T00:00:00Z",
+      "value": 10232,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-19T00:00:00Z",
+      "value": 10411,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-20T00:00:00Z",
+      "value": 10574,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-21T00:00:00Z",
+      "value": 11169,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-22T00:00:00Z",
+      "value": 9783,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-23T00:00:00Z",
+      "value": 7875,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-24T00:00:00Z",
+      "value": 8467,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-25T00:00:00Z",
+      "value": 11234,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-26T00:00:00Z",
+      "value": 9712,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-27T00:00:00Z",
+      "value": 9932,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-28T00:00:00Z",
+      "value": 10207,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-29T00:00:00Z",
+      "value": 9340,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-30T00:00:00Z",
+      "value": 8003,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-08-31T00:00:00Z",
+      "value": 8431,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    },
+    {
+      "timestamp": "2025-09-01T00:00:00Z",
+      "value": 9406,
+      "source": "Wikimedia Pageviews API",
+      "available_at": null,
+      "published_at": null
+    }
+  ],
+  "provenance": {
+    "project": "en.wikipedia.org",
+    "source": "Wikimedia Pageviews API",
+    "source_documentation": "https://doc.wikimedia.org/generated-data-platform/aqs/analytics-api/examples/page-metrics.html",
+    "fetched_at_utc": "2026-11-24T12:51:50.843797+00:00",
+    "record_available_at_verified": false,
+    "published_at_provided": false,
+    "note": "Historical observation dates are known; original publication/availability timestamps are unknown."
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://futuresim.local/contracts/agent_signal.proposed.schema.json",
+  "title": "FutureSim AgentSignal (B -> A proposal)",
+  "description": "One Agent simulation signal for a frozen ContextBundle. probability_up is optional and MUST be declared uncalibrated; simulation frequency is not a probability.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "simulation_run_id",
+    "experiment_id",
+    "topic",
+    "cutoff_date",
+    "source_cutoff",
+    "horizon_days",
+    "predicted_direction",
+    "probability_calibrated",
+    "agent_count",
+    "rounds",
+    "seed",
+    "reasoning_summary"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "0.1.0-draft"
+    },
+    "simulation_run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "experiment_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "topic": {
+      "type": "string",
+      "minLength": 1
+    },
+    "cutoff_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "source_cutoff": {
+      "type": "string",
+      "format": "date"
+    },
+    "horizon_days": {
+      "const": 7
+    },
+    "predicted_direction": {
+      "enum": ["up", "down"]
+    },
+    "probability_up": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "probability_calibrated": {
+      "const": false
+    },
+    "reasoning_summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "agent_count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "rounds": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "seed": {
+      "type": "integer"
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "model_id": "hist_gradient_boosting",
+  "criterion": "minimum 2024 rolling validation Brier",
+  "validation_dates": [
+    "2024-07-03",
+    "2024-12-18"
+  ],
+  "model_candidates": [
+    "historical_rate",
+    "v01_logistic",
+    "relative_logistic",
+    "hist_gradient_boosting"
+  ],
+  "validation_scores": {
+    "hist_gradient_boosting": {
+      "n": 125,
+      "accuracy": 0.608,
+      "brier": 0.23736169970098292,
+      "log_loss": 0.6647431747491439
+    },
+    "historical_rate": {
+      "n": 125,
+      "accuracy": 0.464,
+      "brier": 0.26241278591809114,
+      "log_loss": 0.7183271727033094
+    },
+    "relative_logistic": {
+      "n": 125,
+      "accuracy": 0.52,
+      "brier": 0.24449116581695723,
+      "log_loss": 0.6783457330454465
+    },
+    "v01_logistic": {
+      "n": 125,
+      "accuracy": 0.424,
+      "brier": 0.2693605211225684,
+      "log_loss": 0.738081504210438
+    }
+  },
+  "seed": 42,
+  "sklearn_version": "1.9.1",
+  "dataset_sha256": "ed87341cd1b5148bd9ec35c5d2738e877f7490340193300ab951a9cf947314e1",
+  "note": "2025 already examined in V0.1; not independent confirmatory holdout."
+}

@@ -1,0 +1,289 @@
+{
+  "dataset_version": "ed87341cd1b5148bd9ec35c5d2738e877f7490340193300ab951a9cf947314e1",
+  "target_definition": "next7_views_sum > last7_views_sum",
+  "availability_assumption": "cutoff_date 是最后一个已观测日；prediction_time = cutoff_date + 1 天 00:00 UTC，假设当日浏览量届时已发布。源 API 不提供逐条发布时间，因此这是回顾式基准，不是已验证的时点快照。",
+  "date_min": "2025-01-01",
+  "date_max": "2025-12-17",
+  "n_predictions": 255,
+  "n_dates": 51,
+  "n_topics": 5,
+  "label_balance": {
+    "up_rate": 0.4588,
+    "always_up_accuracy": 0.4588,
+    "always_down_accuracy": 0.5412
+  },
+  "historical_rate_probability_range": [
+    0.454511,
+    0.477114
+  ],
+  "momentum_probability_range": [
+    0.442797,
+    0.485931
+  ],
+  "momentum_rule": {
+    "n": 255,
+    "rule_accuracy": 0.478431,
+    "predicted_up_share": 0.4706,
+    "up_rate_when_rule_up": 0.4333,
+    "up_rate_when_rule_down": 0.4815
+  },
+  "models": {
+    "historical_rate": {
+      "n": 255,
+      "accuracy": 0.541176,
+      "brier_score": 0.249504,
+      "log_loss": 0.692164,
+      "bss_vs_coin_flip": 0.001982
+    },
+    "per_topic_rate": {
+      "n": 255,
+      "accuracy": 0.529412,
+      "brier_score": 0.250211,
+      "log_loss": 0.693595,
+      "bss_vs_coin_flip": -0.000844,
+      "bss_vs_reference": -0.002833
+    },
+    "momentum_7v7": {
+      "n": 255,
+      "accuracy": 0.541176,
+      "brier_score": 0.250332,
+      "log_loss": 0.693826,
+      "bss_vs_coin_flip": -0.001328,
+      "bss_vs_reference": -0.003318
+    },
+    "logistic_regression": {
+      "n": 255,
+      "accuracy": 0.552941,
+      "brier_score": 0.250053,
+      "log_loss": 0.775484,
+      "bss_vs_coin_flip": -0.000212,
+      "bss_vs_reference": -0.0022
+    }
+  },
+  "paired_comparison": {
+    "bootstrap": {
+      "reference": "historical_rate_probability",
+      "candidate": "logistic_probability",
+      "clusters": 51,
+      "reps": 10000,
+      "delta_accuracy": {
+        "mean": 0.011413,
+        "ci95": [
+          -0.031373,
+          0.05098
+        ],
+        "p_gt_zero": 0.6773
+      },
+      "delta_brier": {
+        "mean": 0.000537,
+        "ci95": [
+          -0.012687,
+          0.014988
+        ],
+        "p_lt_zero": 0.4843
+      }
+    },
+    "mcnemar": {
+      "reference_right_candidate_wrong": 12,
+      "candidate_right_reference_wrong": 15,
+      "exact_p": 0.701108
+    }
+  },
+  "secondary_comparisons": {
+    "per_topic_rate": {
+      "bootstrap": {
+        "reference": "historical_rate_probability",
+        "candidate": "per_topic_rate_probability",
+        "clusters": 51,
+        "reps": 10000,
+        "delta_accuracy": {
+          "mean": -0.011806,
+          "ci95": [
+            -0.062745,
+            0.039216
+          ],
+          "p_gt_zero": 0.293
+        },
+        "delta_brier": {
+          "mean": 0.000707,
+          "ci95": [
+            -0.002488,
+            0.003947
+          ],
+          "p_lt_zero": 0.3346
+        }
+      },
+      "mcnemar": {
+        "reference_right_candidate_wrong": 26,
+        "candidate_right_reference_wrong": 23,
+        "exact_p": 0.77545
+      }
+    },
+    "momentum_7v7": {
+      "bootstrap": {
+        "reference": "historical_rate_probability",
+        "candidate": "momentum_probability",
+        "clusters": 51,
+        "reps": 10000,
+        "delta_accuracy": {
+          "mean": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "p_gt_zero": 0.0
+        },
+        "delta_brier": {
+          "mean": 0.000827,
+          "ci95": [
+            -0.000194,
+            0.001857
+          ],
+          "p_lt_zero": 0.0555
+        }
+      },
+      "mcnemar": {
+        "reference_right_candidate_wrong": 0,
+        "candidate_right_reference_wrong": 0,
+        "exact_p": 1.0
+      }
+    }
+  },
+  "per_topic": [
+    {
+      "topic": "Artificial_intelligence",
+      "n": 51,
+      "up_rate": 0.4118,
+      "historical_rate_accuracy": 0.588235,
+      "historical_rate_brier": 0.246711,
+      "per_topic_rate_accuracy": 0.588235,
+      "per_topic_rate_brier": 0.247996,
+      "momentum_7v7_accuracy": 0.588235,
+      "momentum_7v7_brier": 0.248484,
+      "logistic_regression_accuracy": 0.588235,
+      "logistic_regression_brier": 0.244662
+    },
+    {
+      "topic": "Bitcoin",
+      "n": 51,
+      "up_rate": 0.3529,
+      "historical_rate_accuracy": 0.647059,
+      "historical_rate_brier": 0.242175,
+      "per_topic_rate_accuracy": 0.647059,
+      "per_topic_rate_brier": 0.238766,
+      "momentum_7v7_accuracy": 0.647059,
+      "momentum_7v7_brier": 0.242491,
+      "logistic_regression_accuracy": 0.607843,
+      "logistic_regression_brier": 0.23918
+    },
+    {
+      "topic": "ChatGPT",
+      "n": 51,
+      "up_rate": 0.5294,
+      "historical_rate_accuracy": 0.470588,
+      "historical_rate_brier": 0.254916,
+      "per_topic_rate_accuracy": 0.431373,
+      "per_topic_rate_brier": 0.253917,
+      "momentum_7v7_accuracy": 0.470588,
+      "momentum_7v7_brier": 0.252594,
+      "logistic_regression_accuracy": 0.568627,
+      "logistic_regression_brier": 0.274219
+    },
+    {
+      "topic": "Nvidia",
+      "n": 51,
+      "up_rate": 0.5098,
+      "historical_rate_accuracy": 0.490196,
+      "historical_rate_brier": 0.253405,
+      "per_topic_rate_accuracy": 0.490196,
+      "per_topic_rate_brier": 0.256678,
+      "momentum_7v7_accuracy": 0.490196,
+      "momentum_7v7_brier": 0.255336,
+      "logistic_regression_accuracy": 0.529412,
+      "logistic_regression_brier": 0.238509
+    },
+    {
+      "topic": "Tesla,_Inc.",
+      "n": 51,
+      "up_rate": 0.4902,
+      "historical_rate_accuracy": 0.509804,
+      "historical_rate_brier": 0.250315,
+      "per_topic_rate_accuracy": 0.490196,
+      "per_topic_rate_brier": 0.253697,
+      "momentum_7v7_accuracy": 0.509804,
+      "momentum_7v7_brier": 0.252755,
+      "logistic_regression_accuracy": 0.470588,
+      "logistic_regression_brier": 0.253695
+    }
+  ],
+  "calibration": {
+    "historical_rate": [
+      {
+        "bin": "(0.4, 0.6]",
+        "n": 255,
+        "mean_probability": 0.4661,
+        "observed_up_rate": 0.4588
+      }
+    ],
+    "per_topic_rate": [
+      {
+        "bin": "(0.4, 0.6]",
+        "n": 255,
+        "mean_probability": 0.4661,
+        "observed_up_rate": 0.4588
+      }
+    ],
+    "momentum_7v7": [
+      {
+        "bin": "(0.4, 0.6]",
+        "n": 255,
+        "mean_probability": 0.4663,
+        "observed_up_rate": 0.4588
+      }
+    ],
+    "logistic_regression": [
+      {
+        "bin": "(-0.001, 0.2]",
+        "n": 13,
+        "mean_probability": 0.0564,
+        "observed_up_rate": 0.3846
+      },
+      {
+        "bin": "(0.2, 0.4]",
+        "n": 26,
+        "mean_probability": 0.3481,
+        "observed_up_rate": 0.3846
+      },
+      {
+        "bin": "(0.4, 0.6]",
+        "n": 216,
+        "mean_probability": 0.4676,
+        "observed_up_rate": 0.4722
+      }
+    ]
+  },
+  "model_scores": {
+    "historical_rate": {
+      "accuracy": 0.541176,
+      "brier_score": 0.249504
+    },
+    "per_topic_rate": {
+      "accuracy": 0.529412,
+      "brier_score": 0.250211
+    },
+    "momentum_7v7": {
+      "accuracy": 0.541176,
+      "brier_score": 0.250332
+    },
+    "logistic_regression": {
+      "accuracy": 0.552941,
+      "brier_score": 0.250053
+    }
+  },
+  "notes": [
+    "时间步进回测；测试标签仅用于评分。",
+    "historical_rate 基线为训练窗上涨频率；其概率在本次测试中未越过 0.5 时等价于恒预测下跌。",
+    "置信区间按 cutoff_date 聚类重采样，日期内 5 个主题共享冲击。",
+    "agent_contexts / context_bundle 仅用于定性演示，不可用于宣称准确率提升。"
+  ]
+}

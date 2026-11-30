@@ -1,0 +1,319 @@
+{
+  "status": "completed",
+  "target_definition": "value_at_t_plus_7_days > value_at_cutoff_day_t",
+  "selected_model": "relative_logistic",
+  "validation_scores": {
+    "hist_gradient_boosting": {
+      "n": 125,
+      "accuracy": 0.568,
+      "brier": 0.2529195879005524,
+      "log_loss": 0.7044694002048321,
+      "actual_up_rate": 0.472,
+      "mean_probability": 0.4151191284516385,
+      "calibration_bins": [
+        {
+          "bin": "0.0-0.2",
+          "n": 5,
+          "mean_probability": 0.17409231828423616,
+          "observed_up_rate": 0.6
+        },
+        {
+          "bin": "0.2-0.4",
+          "n": 46,
+          "mean_probability": 0.29414123137543724,
+          "observed_up_rate": 0.391304347826087
+        },
+        {
+          "bin": "0.4-0.6",
+          "n": 66,
+          "mean_probability": 0.49120311625297275,
+          "observed_up_rate": 0.48484848484848486
+        },
+        {
+          "bin": "0.6-0.8",
+          "n": 8,
+          "mean_probability": 0.6336908936334142,
+          "observed_up_rate": 0.75
+        }
+      ]
+    },
+    "historical_rate": {
+      "n": 125,
+      "accuracy": 0.528,
+      "brier": 0.25046707009536023,
+      "log_loss": 0.694083917707366,
+      "actual_up_rate": 0.472,
+      "mean_probability": 0.4470784968193866,
+      "calibration_bins": [
+        {
+          "bin": "0.4-0.6",
+          "n": 125,
+          "mean_probability": 0.4470784968193866,
+          "observed_up_rate": 0.472
+        }
+      ]
+    },
+    "relative_logistic": {
+      "n": 125,
+      "accuracy": 0.536,
+      "brier": 0.24407172787212944,
+      "log_loss": 0.677775927422349,
+      "actual_up_rate": 0.472,
+      "mean_probability": 0.43867910406028937,
+      "calibration_bins": [
+        {
+          "bin": "0.0-0.2",
+          "n": 5,
+          "mean_probability": 0.09426532594242686,
+          "observed_up_rate": 0.0
+        },
+        {
+          "bin": "0.2-0.4",
+          "n": 38,
+          "mean_probability": 0.35204369872279745,
+          "observed_up_rate": 0.39473684210526316
+        },
+        {
+          "bin": "0.4-0.6",
+          "n": 75,
+          "mean_probability": 0.4863571569756266,
+          "observed_up_rate": 0.5333333333333333
+        },
+        {
+          "bin": "0.6-0.8",
+          "n": 7,
+          "mean_probability": 0.6441591504551053,
+          "observed_up_rate": 0.5714285714285714
+        }
+      ]
+    }
+  },
+  "exploratory_2025_scores": {
+    "hist_gradient_boosting": {
+      "n": 255,
+      "accuracy": 0.5686274509803921,
+      "brier": 0.2318232166447851,
+      "log_loss": 0.6525093442159743,
+      "actual_up_rate": 0.4392156862745098,
+      "mean_probability": 0.45995917510842,
+      "calibration_bins": [
+        {
+          "bin": "0.0-0.2",
+          "n": 11,
+          "mean_probability": 0.15005565925134648,
+          "observed_up_rate": 0.0
+        },
+        {
+          "bin": "0.2-0.4",
+          "n": 47,
+          "mean_probability": 0.3189626790423158,
+          "observed_up_rate": 0.3191489361702128
+        },
+        {
+          "bin": "0.4-0.6",
+          "n": 176,
+          "mean_probability": 0.49567335046610767,
+          "observed_up_rate": 0.48863636363636365
+        },
+        {
+          "bin": "0.6-0.8",
+          "n": 21,
+          "mean_probability": 0.6385343716123095,
+          "observed_up_rate": 0.5238095238095238
+        }
+      ]
+    },
+    "historical_rate": {
+      "n": 255,
+      "accuracy": 0.5607843137254902,
+      "brier": 0.24823341315441588,
+      "log_loss": 0.68961358985208,
+      "actual_up_rate": 0.4392156862745098,
+      "mean_probability": 0.47550528983343815,
+      "calibration_bins": [
+        {
+          "bin": "0.4-0.6",
+          "n": 255,
+          "mean_probability": 0.47550528983343815,
+          "observed_up_rate": 0.4392156862745098
+        }
+      ]
+    },
+    "relative_logistic": {
+      "n": 255,
+      "accuracy": 0.5686274509803921,
+      "brier": 0.23094600727654443,
+      "log_loss": 0.6484177583808406,
+      "actual_up_rate": 0.4392156862745098,
+      "mean_probability": 0.46035015805908713,
+      "calibration_bins": [
+        {
+          "bin": "0.0-0.2",
+          "n": 13,
+          "mean_probability": 0.07336159140315028,
+          "observed_up_rate": 0.07692307692307693
+        },
+        {
+          "bin": "0.2-0.4",
+          "n": 30,
+          "mean_probability": 0.31769163043869536,
+          "observed_up_rate": 0.23333333333333334
+        },
+        {
+          "bin": "0.4-0.6",
+          "n": 205,
+          "mean_probability": 0.4987597086043567,
+          "observed_up_rate": 0.4878048780487805
+        },
+        {
+          "bin": "0.6-0.8",
+          "n": 7,
+          "mean_probability": 0.6655857771103264,
+          "observed_up_rate": 0.5714285714285714
+        }
+      ]
+    }
+  },
+  "selected_vs_historical_rate_2025": {
+    "delta_brier": -0.01728740587787147,
+    "ci95": [
+      -0.02806899117185432,
+      -0.008967647775993544
+    ],
+    "dates": 51,
+    "block_weeks": 4,
+    "reps": 5000,
+    "interpretation": "Descriptive moving-block interval; not a confirmatory significance test."
+  },
+  "per_topic": [
+    {
+      "model_id": "hist_gradient_boosting",
+      "topic": "Artificial_intelligence",
+      "n": 51,
+      "accuracy": 0.49019607843137253,
+      "brier": 0.25208772333543245,
+      "actual_up_rate": 0.49019607843137253
+    },
+    {
+      "model_id": "hist_gradient_boosting",
+      "topic": "Bitcoin",
+      "n": 51,
+      "accuracy": 0.6078431372549019,
+      "brier": 0.24061874535584538,
+      "actual_up_rate": 0.4117647058823529
+    },
+    {
+      "model_id": "hist_gradient_boosting",
+      "topic": "ChatGPT",
+      "n": 51,
+      "accuracy": 0.49019607843137253,
+      "brier": 0.24131844665943764,
+      "actual_up_rate": 0.49019607843137253
+    },
+    {
+      "model_id": "hist_gradient_boosting",
+      "topic": "Nvidia",
+      "n": 51,
+      "accuracy": 0.7058823529411765,
+      "brier": 0.18925656735583227,
+      "actual_up_rate": 0.37254901960784315
+    },
+    {
+      "model_id": "hist_gradient_boosting",
+      "topic": "Tesla,_Inc.",
+      "n": 51,
+      "accuracy": 0.5490196078431373,
+      "brier": 0.2358346005173778,
+      "actual_up_rate": 0.43137254901960786
+    },
+    {
+      "model_id": "historical_rate",
+      "topic": "Artificial_intelligence",
+      "n": 51,
+      "accuracy": 0.5098039215686274,
+      "brier": 0.25048658560199,
+      "actual_up_rate": 0.49019607843137253
+    },
+    {
+      "model_id": "historical_rate",
+      "topic": "Bitcoin",
+      "n": 51,
+      "accuracy": 0.5882352941176471,
+      "brier": 0.24714555527347862,
+      "actual_up_rate": 0.4117647058823529
+    },
+    {
+      "model_id": "historical_rate",
+      "topic": "ChatGPT",
+      "n": 51,
+      "accuracy": 0.5098039215686274,
+      "brier": 0.25078426198469755,
+      "actual_up_rate": 0.49019607843137253
+    },
+    {
+      "model_id": "historical_rate",
+      "topic": "Nvidia",
+      "n": 51,
+      "accuracy": 0.6274509803921569,
+      "brier": 0.24505595309401149,
+      "actual_up_rate": 0.37254901960784315
+    },
+    {
+      "model_id": "historical_rate",
+      "topic": "Tesla,_Inc.",
+      "n": 51,
+      "accuracy": 0.5686274509803921,
+      "brier": 0.24769470981790165,
+      "actual_up_rate": 0.43137254901960786
+    },
+    {
+      "model_id": "relative_logistic",
+      "topic": "Artificial_intelligence",
+      "n": 51,
+      "accuracy": 0.5294117647058824,
+      "brier": 0.24941697567334334,
+      "actual_up_rate": 0.49019607843137253
+    },
+    {
+      "model_id": "relative_logistic",
+      "topic": "Bitcoin",
+      "n": 51,
+      "accuracy": 0.5294117647058824,
+      "brier": 0.2505583236595944,
+      "actual_up_rate": 0.4117647058823529
+    },
+    {
+      "model_id": "relative_logistic",
+      "topic": "ChatGPT",
+      "n": 51,
+      "accuracy": 0.5098039215686274,
+      "brier": 0.2401006446844718,
+      "actual_up_rate": 0.49019607843137253
+    },
+    {
+      "model_id": "relative_logistic",
+      "topic": "Nvidia",
+      "n": 51,
+      "accuracy": 0.7058823529411765,
+      "brier": 0.1879839661980412,
+      "actual_up_rate": 0.37254901960784315
+    },
+    {
+      "model_id": "relative_logistic",
+      "topic": "Tesla,_Inc.",
+      "n": 51,
+      "accuracy": 0.5686274509803921,
+      "brier": 0.22667012616727145,
+      "actual_up_rate": 0.43137254901960786
+    }
+  ],
+  "validation_prediction_rows": 375,
+  "exploratory_prediction_rows": 765,
+  "dataset_sha256": "ed87341cd1b5148bd9ec35c5d2738e877f7490340193300ab951a9cf947314e1",
+  "limitations": [
+    "This target differs from the current team target next7_views_sum > last7_views_sum.",
+    "2025 is exploratory because it was previously examined; not a new independent holdout.",
+    "The retrospective source has no historical published_at/available_at timestamps.",
+    "Wikipedia pageviews are a topic-attention proxy, not a real-world event probability."
+  ]
+}
