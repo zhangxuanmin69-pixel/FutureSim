@@ -1,0 +1,113 @@
+{
+  "status": "PASS",
+  "raw_sha256": "ed87341cd1b5148bd9ec35c5d2738e877f7490340193300ab951a9cf947314e1",
+  "raw_rows": 3655,
+  "raw_topics": [
+    {
+      "topic": "Artificial_intelligence",
+      "rows": 731,
+      "start": "2024-01-01",
+      "end": "2025-12-31",
+      "missing_days": 0,
+      "zero_view_days": 0,
+      "mean_views": 11826.406292749658,
+      "median_views": 10956.0
+    },
+    {
+      "topic": "Bitcoin",
+      "rows": 731,
+      "start": "2024-01-01",
+      "end": "2025-12-31",
+      "missing_days": 0,
+      "zero_view_days": 0,
+      "mean_views": 6391.203830369357,
+      "median_views": 5355.0
+    },
+    {
+      "topic": "ChatGPT",
+      "rows": 731,
+      "start": "2024-01-01",
+      "end": "2025-12-31",
+      "missing_days": 0,
+      "zero_view_days": 0,
+      "mean_views": 84293.6607387141,
+      "median_views": 72646.0
+    },
+    {
+      "topic": "Nvidia",
+      "rows": 731,
+      "start": "2024-01-01",
+      "end": "2025-12-31",
+      "missing_days": 0,
+      "zero_view_days": 0,
+      "mean_views": 8882.53488372093,
+      "median_views": 6961.0
+    },
+    {
+      "topic": "Tesla,_Inc.",
+      "rows": 731,
+      "start": "2024-01-01",
+      "end": "2025-12-31",
+      "missing_days": 0,
+      "zero_view_days": 0,
+      "mean_views": 7167.84268125855,
+      "median_views": 6384.0
+    }
+  ],
+  "sample_rows": 3485,
+  "sample_label_up_rate": 0.460832137733142,
+  "labels_by_topic": [
+    {
+      "topic": "Artificial_intelligence",
+      "n": 697,
+      "up_count": 322,
+      "up_rate": 0.4619799139167862
+    },
+    {
+      "topic": "Bitcoin",
+      "n": 697,
+      "up_count": 292,
+      "up_rate": 0.41893830703012913
+    },
+    {
+      "topic": "ChatGPT",
+      "n": 697,
+      "up_count": 356,
+      "up_rate": 0.5107604017216643
+    },
+    {
+      "topic": "Nvidia",
+      "n": 697,
+      "up_count": 304,
+      "up_rate": 0.43615494978479197
+    },
+    {
+      "topic": "Tesla,_Inc.",
+      "n": 697,
+      "up_count": 332,
+      "up_rate": 0.4763271162123386
+    }
+  ],
+  "labels_by_year": [
+    {
+      "year": 2024,
+      "n": 1695,
+      "up_count": 786,
+      "up_rate": 0.46371681415929206
+    },
+    {
+      "year": 2025,
+      "n": 1790,
+      "up_count": 820,
+      "up_rate": 0.4581005586592179
+    }
+  ],
+  "context_bundle_count": 20,
+  "context_observations": 560,
+  "context_predictions": 20,
+  "limitations": [
+    "Wikimedia daily pageviews are a topic-attention proxy, not broad public opinion.",
+    "The historical snapshot was fetched retrospectively; published_at/available_at are unavailable.",
+    "This audit checks data integrity and temporal boundaries, not forecast validity."
+  ]
+}

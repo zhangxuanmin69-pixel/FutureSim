@@ -1,0 +1,130 @@
+{
+  "schema_version": "futuresim-prospective-observations-v1",
+  "run_id": "20261129T061406_d7d368be",
+  "status": "complete",
+  "started_at_utc": "2026-11-29T06:14:06+00:00",
+  "completed_at_utc": "2026-11-29T06:14:14+00:00",
+  "source": "Wikimedia Pageviews API",
+  "project": "en.wikipedia.org",
+  "access": "all-access",
+  "agent": "user",
+  "granularity": "daily",
+  "topics_requested": [
+    "Artificial_intelligence",
+    "Bitcoin",
+    "ChatGPT",
+    "Nvidia",
+    "Tesla,_Inc."
+  ],
+  "query_start_date": "2026-10-24",
+  "query_end_date": "2026-11-27",
+  "query_day_count": 35,
+  "user_agent_sha256": "5ef3fcb0cf728155f4839357ea58951ad3a1c1f8a98a90605199f3a9f7c1d514",
+  "request_gap_seconds": 1.5,
+  "requests": [
+    {
+      "topic": "Artificial_intelligence",
+      "request_url": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Artificial_intelligence/daily/20261024/20261127",
+      "status_code": 200,
+      "observed_at_utc": "2026-11-29T06:14:07+00:00",
+      "response_sha256": "c88f93aa08ea49bc9991c4a8400128bb75f920b70750adc715da5e425e9f754e",
+      "raw_response_file": "raw/artificial_intelligence.response.bin",
+      "response_headers": {
+        "content_type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 06:09:14 GMT",
+        "etag": "W/\"20-da39a3ee5e6b4b0d3255bfef95601890afd80709\"",
+        "cache_control": "s-maxage=14400, max-age=14400",
+        "age": "287"
+      },
+      "item_count": 35,
+      "missing_dates": [],
+      "missing_interpretation": "Not returned is unknown; zero is never synthesized.",
+      "state": "ok",
+      "error": null
+    },
+    {
+      "topic": "Bitcoin",
+      "request_url": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Bitcoin/daily/20261024/20261127",
+      "status_code": 200,
+      "observed_at_utc": "2026-11-29T06:14:08+00:00",
+      "response_sha256": "649b71d6ec1c230361a0e8809dc94d5e97484ff2a6391fe702e7c62177758df1",
+      "raw_response_file": "raw/bitcoin.response.bin",
+      "response_headers": {
+        "content_type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 06:09:16 GMT",
+        "etag": "W/\"20-da39a3ee5e6b4b0d3255bfef95601890afd80709\"",
+        "cache_control": "s-maxage=14400, max-age=14400",
+        "age": "287"
+      },
+      "item_count": 35,
+      "missing_dates": [],
+      "missing_interpretation": "Not returned is unknown; zero is never synthesized.",
+      "state": "ok",
+      "error": null
+    },
+    {
+      "topic": "ChatGPT",
+      "request_url": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/ChatGPT/daily/20261024/20261127",
+      "status_code": 200,
+      "observed_at_utc": "2026-11-29T06:14:10+00:00",
+      "response_sha256": "700f2042feb84b40a32407c0d08bfa147b3dd49334c6ce44a61a438ee0e318c4",
+      "raw_response_file": "raw/chatgpt.response.bin",
+      "response_headers": {
+        "content_type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 06:09:19 GMT",
+        "etag": "W/\"20-da39a3ee5e6b4b0d3255bfef95601890afd80709\"",
+        "cache_control": "s-maxage=14400, max-age=14400",
+        "age": "285"
+      },
+      "item_count": 35,
+      "missing_dates": [],
+      "missing_interpretation": "Not returned is unknown; zero is never synthesized.",
+      "state": "ok",
+      "error": null
+    },
+    {
+      "topic": "Nvidia",
+      "request_url": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Nvidia/daily/20261024/20261127",
+      "status_code": 200,
+      "observed_at_utc": "2026-11-29T06:14:12+00:00",
+      "response_sha256": "502a4f3bcf20ed43e02931bafb4593ac12bd2558c275ad0190969c753f4ee448",
+      "raw_response_file": "raw/nvidia.response.bin",
+      "response_headers": {
+        "content_type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 06:09:21 GMT",
+        "etag": "W/\"20-da39a3ee5e6b4b0d3255bfef95601890afd80709\"",
+        "cache_control": "s-maxage=14400, max-age=14400",
+        "age": "285"
+      },
+      "item_count": 35,
+      "missing_dates": [],
+      "missing_interpretation": "Not returned is unknown; zero is never synthesized.",
+      "state": "ok",
+      "error": null
+    },
+    {
+      "topic": "Tesla,_Inc.",
+      "request_url": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Tesla%2C_Inc./daily/20261024/20261127",
+      "status_code": 200,
+      "observed_at_utc": "2026-11-29T06:14:14+00:00",
+      "response_sha256": "b585ee763ae2bcce85f431672de9a6f2891b1858547e9fbfd214a3813853570f",
+      "raw_response_file": "raw/tesla__inc.response.bin",
+      "response_headers": {
+        "content_type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 06:09:23 GMT",
+        "etag": "W/\"20-da39a3ee5e6b4b0d3255bfef95601890afd80709\"",
+        "cache_control": "s-maxage=14400, max-age=14400",
+        "age": "285"
+      },
+      "item_count": 35,
+      "missing_dates": [],
+      "missing_interpretation": "Not returned is unknown; zero is never synthesized.",
+      "state": "ok",
+      "error": null
+    }
+  ],
+  "observation_event_count": 175,
+  "api_errors": [],
+  "critical_note": "observed_at_utc and first_observed_at_utc record this collector's observations. They are not the provider's exact publication/availability timestamps.",
+  "missing_data_policy": "Never fill missing dates with zero. Wikimedia documents that 404 may mean zero views or data not yet loaded, and zero-valued days may be omitted."
+}

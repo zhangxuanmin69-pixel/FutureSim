@@ -1,0 +1,103 @@
+{
+  "target_definition": "value_at_t_plus_7_days > value_at_cutoff_day_t",
+  "selected_model": "relative_logistic",
+  "selection_metric": "Brier score",
+  "selection_period": [
+    "2024-07-03",
+    "2024-12-18"
+  ],
+  "candidate_models": [
+    "historical_rate",
+    "relative_logistic",
+    "hist_gradient_boosting"
+  ],
+  "validation_scores": {
+    "hist_gradient_boosting": {
+      "n": 125,
+      "accuracy": 0.568,
+      "brier": 0.2529195879005524,
+      "log_loss": 0.7044694002048321,
+      "actual_up_rate": 0.472,
+      "mean_probability": 0.4151191284516385,
+      "calibration_bins": [
+        {
+          "bin": "0.0-0.2",
+          "n": 5,
+          "mean_probability": 0.17409231828423616,
+          "observed_up_rate": 0.6
+        },
+        {
+          "bin": "0.2-0.4",
+          "n": 46,
+          "mean_probability": 0.29414123137543724,
+          "observed_up_rate": 0.391304347826087
+        },
+        {
+          "bin": "0.4-0.6",
+          "n": 66,
+          "mean_probability": 0.49120311625297275,
+          "observed_up_rate": 0.48484848484848486
+        },
+        {
+          "bin": "0.6-0.8",
+          "n": 8,
+          "mean_probability": 0.6336908936334142,
+          "observed_up_rate": 0.75
+        }
+      ]
+    },
+    "historical_rate": {
+      "n": 125,
+      "accuracy": 0.528,
+      "brier": 0.25046707009536023,
+      "log_loss": 0.694083917707366,
+      "actual_up_rate": 0.472,
+      "mean_probability": 0.4470784968193866,
+      "calibration_bins": [
+        {
+          "bin": "0.4-0.6",
+          "n": 125,
+          "mean_probability": 0.4470784968193866,
+          "observed_up_rate": 0.472
+        }
+      ]
+    },
+    "relative_logistic": {
+      "n": 125,
+      "accuracy": 0.536,
+      "brier": 0.24407172787212944,
+      "log_loss": 0.677775927422349,
+      "actual_up_rate": 0.472,
+      "mean_probability": 0.43867910406028937,
+      "calibration_bins": [
+        {
+          "bin": "0.0-0.2",
+          "n": 5,
+          "mean_probability": 0.09426532594242686,
+          "observed_up_rate": 0.0
+        },
+        {
+          "bin": "0.2-0.4",
+          "n": 38,
+          "mean_probability": 0.35204369872279745,
+          "observed_up_rate": 0.39473684210526316
+        },
+        {
+          "bin": "0.4-0.6",
+          "n": 75,
+          "mean_probability": 0.4863571569756266,
+          "observed_up_rate": 0.5333333333333333
+        },
+        {
+          "bin": "0.6-0.8",
+          "n": 7,
+          "mean_probability": 0.6441591504551053,
+          "observed_up_rate": 0.5714285714285714
+        }
+      ]
+    }
+  },
+  "dataset_sha256": "ed87341cd1b5148bd9ec35c5d2738e877f7490340193300ab951a9cf947314e1",
+  "random_seed": 42,
+  "note": "2025 was previously inspected in team V0.1 work; exploratory, not a new independent holdout."
+}

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://futuresim.local/contracts/live_agent_signal.schema.json",
+  "title": "FutureLab Live AgentSignal",
+  "description": "B-to-A signal for one live ContextBundle. Any agent probability or vote fraction is uncalibrated and must not be described as a real-world probability.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "simulation_run_id", "experiment_id", "context_bundle_sha256",
+    "topic", "prediction_time_utc", "latest_observed_date", "target_start_date",
+    "target_end_date", "horizon_days", "predicted_direction", "probability_up",
+    "probability_calibrated", "probability_semantics", "agent_count", "rounds",
+    "seed", "reasoning_summary"
+  ],
+  "properties": {
+    "schema_version": { "const": "futurelab-live-agent-signal-v1" },
+    "simulation_run_id": { "type": "string", "minLength": 1 },
+    "experiment_id": { "type": "string", "minLength": 1 },
+    "context_bundle_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "topic": { "type": "string", "minLength": 1 },
+    "prediction_time_utc": { "type": "string", "format": "date-time" },
+    "latest_observed_date": { "type": "string", "format": "date" },
+    "target_start_date": { "type": "string", "format": "date" },
+    "target_end_date": { "type": "string", "format": "date" },
+    "horizon_days": { "const": 7 },
+    "predicted_direction": { "enum": ["up", "down_or_equal", "undetermined"] },
+    "probability_up": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Optional agent aggregate score; not calibrated unless separately validated."
+    },
+    "probability_calibrated": { "const": false },
+    "probability_semantics": { "const": "uncalibrated_agent_aggregate_score" },
+    "agent_count": { "type": "integer", "minimum": 1 },
+    "rounds": { "type": "integer", "minimum": 1 },
+    "seed": { "type": "integer" },
+    "reasoning_summary": { "type": "string", "minLength": 1 },
+    "events": { "type": "array", "items": { "type": "string" } },
+    "assumptions": { "type": "array", "items": { "type": "string" } },
+    "limitations": { "type": "array", "items": { "type": "string" } }
+  }
+}

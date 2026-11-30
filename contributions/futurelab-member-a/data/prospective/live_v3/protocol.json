@@ -1,0 +1,164 @@
+{
+  "schema_version": "futurelab-live-model-protocol-v3",
+  "experiment_id": "futurelab-live-lag2-v3",
+  "created_at_utc": "2026-11-29T09:43:09+00:00",
+  "target_id": "lag2_next7_sum_gt_last7_observed_sum_v1",
+  "target_definition": "sum(views[target_start_date..target_end_date]) > sum(views[latest_observed_date-6..latest_observed_date]); two intervening calendar days are excluded",
+  "horizon_days": 7,
+  "observation_lag_days": 2,
+  "target_start_offset_from_latest_observed_date": 3,
+  "target_end_offset_from_latest_observed_date": 9,
+  "training_rule": "training sample target_end <= latest_observed_date",
+  "model_candidates": [
+    "constant_0_5",
+    "historical_rate",
+    "v01_logistic",
+    "relative_logistic",
+    "hist_gradient_boosting"
+  ],
+  "selected_model": "constant_0_5",
+  "selection_metric": "2024 rolling validation Brier score (lower is better)",
+  "validation_cutoffs": [
+    "2024-07-03",
+    "2024-07-10",
+    "2024-07-17",
+    "2024-07-24",
+    "2024-07-31",
+    "2024-08-07",
+    "2024-08-14",
+    "2024-08-21",
+    "2024-08-28",
+    "2024-09-04",
+    "2024-09-11",
+    "2024-09-18",
+    "2024-09-25",
+    "2024-10-02",
+    "2024-10-09",
+    "2024-10-16",
+    "2024-10-23",
+    "2024-10-30",
+    "2024-11-06",
+    "2024-11-13",
+    "2024-11-20",
+    "2024-11-27",
+    "2024-12-04",
+    "2024-12-11",
+    "2024-12-18"
+  ],
+  "validation_scores": {
+    "constant_0_5": {
+      "n": 125,
+      "accuracy": null,
+      "directional_coverage": 0.0,
+      "brier": 0.25,
+      "log_loss": 0.6931471805599454,
+      "actual_up_rate": 0.52,
+      "mean_probability_up": 0.5
+    },
+    "hist_gradient_boosting": {
+      "n": 125,
+      "accuracy": 0.512,
+      "directional_coverage": 1.0,
+      "brier": 0.271346345389927,
+      "log_loss": 0.7394429221905512,
+      "actual_up_rate": 0.52,
+      "mean_probability_up": 0.44664792821371835
+    },
+    "historical_rate": {
+      "n": 125,
+      "accuracy": 0.48,
+      "directional_coverage": 1.0,
+      "brier": 0.2586904442756149,
+      "log_loss": 0.7107950390833881,
+      "actual_up_rate": 0.52,
+      "mean_probability_up": 0.42968427983015506
+    },
+    "relative_logistic": {
+      "n": 125,
+      "accuracy": 0.488,
+      "directional_coverage": 1.0,
+      "brier": 0.2673437961505934,
+      "log_loss": 0.7280105513231233,
+      "actual_up_rate": 0.52,
+      "mean_probability_up": 0.4650520748070114
+    },
+    "v01_logistic": {
+      "n": 125,
+      "accuracy": 0.376,
+      "directional_coverage": 1.0,
+      "brier": 0.27869219068766066,
+      "log_loss": 0.7578253122290961,
+      "actual_up_rate": 0.52,
+      "mean_probability_up": 0.4740048342480294
+    }
+  },
+  "exploratory_2025_scores": {
+    "constant_0_5": {
+      "n": 255,
+      "accuracy": null,
+      "directional_coverage": 0.0,
+      "brier": 0.25,
+      "log_loss": 0.6931471805599454,
+      "actual_up_rate": 0.4666666666666667,
+      "mean_probability_up": 0.5
+    },
+    "hist_gradient_boosting": {
+      "n": 255,
+      "accuracy": 0.6313725490196078,
+      "directional_coverage": 1.0,
+      "brier": 0.23199894012099537,
+      "log_loss": 0.6554820438222569,
+      "actual_up_rate": 0.4666666666666667,
+      "mean_probability_up": 0.48294691576893767
+    },
+    "historical_rate": {
+      "n": 255,
+      "accuracy": 0.5333333333333333,
+      "directional_coverage": 1.0,
+      "brier": 0.2503062971313106,
+      "log_loss": 0.6937721453668313,
+      "actual_up_rate": 0.4666666666666667,
+      "mean_probability_up": 0.46632517970000403
+    },
+    "relative_logistic": {
+      "n": 255,
+      "accuracy": 0.6196078431372549,
+      "directional_coverage": 1.0,
+      "brier": 0.2217464617864164,
+      "log_loss": 0.6307594697399521,
+      "actual_up_rate": 0.4666666666666667,
+      "mean_probability_up": 0.4802227326347097
+    },
+    "v01_logistic": {
+      "n": 255,
+      "accuracy": 0.5254901960784314,
+      "directional_coverage": 1.0,
+      "brier": 0.25203735533220967,
+      "log_loss": 0.79789475079282,
+      "actual_up_rate": 0.4666666666666667,
+      "mean_probability_up": 0.4386328855956868
+    }
+  },
+  "training_dataset": "futuresim-wikipedia-pageviews-v0.1",
+  "training_dataset_sha256": "ed87341cd1b5148bd9ec35c5d2738e877f7490340193300ab951a9cf947314e1",
+  "training_dataset_fetched_at_utc": "2026-11-24T12:51:50.843797+00:00",
+  "training_dataset_date_range": [
+    "20240101",
+    "20251231"
+  ],
+  "training_samples_total": 3475,
+  "validation_predictions_sha256": "0948bae47ceede49e09f58d10b8ba8a0043d258020c960d1ccfc041052528950",
+  "exploratory_2025_predictions_sha256": "311bc72960e132c2bb365ccecd5b61f7f6c5a3849a5ae559737314d74e29d648",
+  "live_forecast_code_sha256": "059d66fbd931e7bd276962c3feb5c42c3b3b06bf7975b0ff3e7b69de25b567f7",
+  "feature_helper_code_sha256": "78a7ca706b57930261fae8d27f5b332b56a16083909e3034f21e8c44be5b7eea",
+  "random_seed": 42,
+  "probability_calibrated": false,
+  "limitations": [
+    "This is a new lag-aware target and must not be mixed with the V0.2 target or original A t+7 single-day target.",
+    "A constant 0.5 Brier baseline is included; no fitted model is selected unless it beats this baseline on 2024 validation.",
+    "2024 rolling validation is retrospective; historical publication/availability timestamps are unavailable.",
+    "2025 metrics are exploratory, not a new independent confirmatory holdout.",
+    "Model predict_proba outputs are not calibrated probabilities.",
+    "Wikimedia pageviews are a topic-attention proxy, not real-world event probabilities."
+  ]
+}

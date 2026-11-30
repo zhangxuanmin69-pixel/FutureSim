@@ -1,0 +1,29 @@
+{
+  "dataset": "futuresim-wikipedia-pageviews-v0.1",
+  "source": "https://doc.wikimedia.org/generated-data-platform/aqs/analytics-api/examples/page-metrics.html",
+  "project": "en.wikipedia.org",
+  "access": "all-access",
+  "agent": "user",
+  "granularity": "daily",
+  "topics_requested": [
+    "ChatGPT",
+    "Artificial_intelligence",
+    "Bitcoin",
+    "Nvidia",
+    "Tesla,_Inc."
+  ],
+  "topics_downloaded": [
+    "Artificial_intelligence",
+    "Bitcoin",
+    "ChatGPT",
+    "Nvidia",
+    "Tesla,_Inc."
+  ],
+  "start_date": "20240101",
+  "end_date": "20251231",
+  "fetched_at_utc": "2026-11-24T12:51:50.843797+00:00",
+  "row_count": 3655,
+  "raw_sha256": "ed87341cd1b5148bd9ec35c5d2738e877f7490340193300ab951a9cf947314e1",
+  "publication_availability_note": "API 的历史浏览量记录并不提供当日数据确切发布时间；历史时点可获得性未得到严格验证。",
+  "api_errors": []
+}

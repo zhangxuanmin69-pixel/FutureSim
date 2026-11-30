@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://futuresim.local/contracts/live_context_bundle.schema.json",
+  "title": "FutureLab Live ContextBundle",
+  "description": "Prospective 7-day pageview context with a fixed two-day observation lag. Provider published_at and available_at are not fabricated.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "experiment_id", "dataset_version", "topic", "metric", "unit",
+    "prediction_time_utc", "latest_observed_date", "cutoff_semantics",
+    "target_start_date", "target_end_date", "horizon_days", "observation_lag_days",
+    "target_definition", "history_sha256", "history", "provenance"
+  ],
+  "properties": {
+    "schema_version": { "const": "futurelab-live-context-v1" },
+    "experiment_id": { "type": "string", "minLength": 1 },
+    "dataset_version": { "const": "futuresim-wikimedia-prospective-v1" },
+    "topic": { "type": "string", "minLength": 1 },
+    "metric": { "const": "daily_pageviews" },
+    "unit": { "const": "views" },
+    "prediction_time_utc": { "type": "string", "format": "date-time" },
+    "latest_observed_date": { "type": "string", "format": "date" },
+    "cutoff_semantics": { "const": "latest_observed_daily_value_inclusive" },
+    "target_start_date": { "type": "string", "format": "date" },
+    "target_end_date": { "type": "string", "format": "date" },
+    "horizon_days": { "const": 7 },
+    "observation_lag_days": { "const": 2 },
+    "target_definition": {
+      "const": "sum(views[target_start_date..target_end_date]) > sum(views[latest_observed_date-6..latest_observed_date]); two intervening calendar days are excluded"
+    },
+    "history_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "history": {
+      "type": "array",
+      "minItems": 28,
+      "maxItems": 28,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "date", "timestamp", "value", "source", "available_at", "published_at",
+          "collector_first_observed_at_utc", "collector_observed_at_utc",
+          "response_sha256", "capture_run_id"
+        ],
+        "properties": {
+          "date": { "type": "string", "format": "date" },
+          "timestamp": { "type": "string", "format": "date-time" },
+          "value": { "type": "integer", "minimum": 0 },
+          "source": { "type": "string", "minLength": 1 },
+          "available_at": { "type": ["string", "null"], "format": "date-time" },
+          "published_at": { "type": ["string", "null"], "format": "date-time" },
+          "collector_first_observed_at_utc": { "type": "string", "format": "date-time" },
+          "collector_observed_at_utc": { "type": "string", "format": "date-time" },
+          "response_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "capture_run_id": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project", "source", "source_documentation", "capture_run_ids",
+        "capture_manifest_sha256", "record_available_at_verified",
+        "published_at_provided", "note"
+      ],
+      "properties": {
+        "project": { "const": "en.wikipedia.org" },
+        "source": { "const": "Wikimedia Pageviews API" },
+        "source_documentation": { "type": "string", "format": "uri" },
+        "capture_run_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string" }
+        },
+        "capture_manifest_sha256": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        },
+        "record_available_at_verified": { "const": false },
+        "published_at_provided": { "const": false },
+        "note": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "schema_version": "futurelab-live-context-manifest-v1",
+  "experiment_id": "futurelab-live-20261129T094329Z-29478c4c",
+  "prediction_time_utc": "2026-11-29T09:43:29+00:00",
+  "latest_observed_date": "2026-11-27",
+  "target_start_date": "2026-11-30",
+  "target_end_date": "2026-12-06",
+  "bundle_count": 5,
+  "bundles": [
+    {
+      "topic": "Artificial_intelligence",
+      "path": "data/prospective/live_v3/context_bundles/futurelab-live-20261129T094329Z-29478c4c/artificial_intelligence.json",
+      "sha256": "c483f3770db666aea510db3640d35af56b223292bf27a687f79378396c1c53d3",
+      "history_sha256": "e29fa5d18e0a6b576ef09e86cc392323ae3cf310280058499819edd915fa73d6"
+    },
+    {
+      "topic": "Bitcoin",
+      "path": "data/prospective/live_v3/context_bundles/futurelab-live-20261129T094329Z-29478c4c/bitcoin.json",
+      "sha256": "d5dc3beca53a982f72eb449f4a004eea0fea9cf7c31d4199b6a23fa27a98adba",
+      "history_sha256": "6f8df691ca6d3cd8fb8b82970a4eef0f1694e41bfcada10048b74715a86335f2"
+    },
+    {
+      "topic": "ChatGPT",
+      "path": "data/prospective/live_v3/context_bundles/futurelab-live-20261129T094329Z-29478c4c/chatgpt.json",
+      "sha256": "c3227cad2080edca8ab7f435f9b461cef5b172786e873834894cf96030338a78",
+      "history_sha256": "09a534553a7cea191783c6a5ec765df17d6693303f8a404d139ad4dd878e3535"
+    },
+    {
+      "topic": "Nvidia",
+      "path": "data/prospective/live_v3/context_bundles/futurelab-live-20261129T094329Z-29478c4c/nvidia.json",
+      "sha256": "2767fac276a75f87156b3389688f778957f36b284e0ff4a88ef5628792611246",
+      "history_sha256": "e5505f7f88488f65ed8d28d577af21fdb3b42a9d02898e1853dc9f5b9d48492f"
+    },
+    {
+      "topic": "Tesla,_Inc.",
+      "path": "data/prospective/live_v3/context_bundles/futurelab-live-20261129T094329Z-29478c4c/tesla_inc..json",
+      "sha256": "17de52359ebde6bc07981501751a27db91807eeba610fe0b0308cc890bc478d6",
+      "history_sha256": "f757bd151386c8cc8b71675071cd69b20578e4cb82be5997018fbd9ffccd9ec5"
+    }
+  ]
+}
